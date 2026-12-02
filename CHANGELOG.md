@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+- New Quick bar page (bolt icon): choose which designs the quick bar offers. Pick "Offer only the designs I pick", then tick designs one by one or whole Glamourer folders at once. Search, "Pick all shown" and "Unpick all shown" help with big lists.
+- "Add Glamourer's picks" ticks every design you've marked "show in quick design bar" in Glamourer, as a starting point.
+- Picked designs you've since deleted in Glamourer are pointed out, with a button to forget them.
+
 ## 0.1.5
 - "Any of my own homes" no longer includes your Free Company's house, since that's shared with your whole FC. It still covers your house, apartment, private chamber and shared houses.
 - New home choice "My Free Company's house" for rules that should fit anywhere in the FC house (main rooms, workshop and private chambers).

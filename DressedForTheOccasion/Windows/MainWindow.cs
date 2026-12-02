@@ -24,7 +24,7 @@ public sealed class MainWindow : Window
     private static readonly Vector4 ChipHover = new(0.40f, 0.33f, 0.60f, 1f);
     private const float RailWidth = 46f;
 
-    private enum Page { Outfits, Change, Homes, Now }
+    private enum Page { Outfits, Change, QuickBar, Homes, Now }
 
     private readonly Plugin plugin;
     private Page page = Page.Outfits;
@@ -32,6 +32,7 @@ public sealed class MainWindow : Window
 
     private string designFilter = string.Empty;
     private string listFilter = string.Empty;
+    private string barFilter = string.Empty;
     private (Guid Rule, ConditionKind Kind)? openEditor;   // asked for from "+ condition", opens next draw
     private (Guid Rule, ConditionKind Kind)? editing;      // editor popup currently showing (chip kept visible)
     private Guid tryDesign = Guid.Empty;
@@ -55,6 +56,7 @@ public sealed class MainWindow : Window
         ImGui.BeginChild("##rail", new Vector2(RailWidth, 0));
         RailButton(Page.Outfits, FontAwesomeIcon.Tshirt, "Outfits\nWhich Glamourer design to wear, and when.");
         RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl or /me, an optional /em line, /examineself.");
+        RailButton(Page.QuickBar, FontAwesomeIcon.Bolt, "Quick bar\nChoose which designs the quick bar offers.");
         RailButton(Page.Homes, FontAwesomeIcon.Home, "Homes\nHouses and apartments your rules can name.");
         RailButton(Page.Now, FontAwesomeIcon.Eye, "Right now\nWhat the plugin sees, and which rule is winning.");
         ImGui.EndChild();
@@ -67,6 +69,7 @@ public sealed class MainWindow : Window
             {
                 case Page.Outfits: DrawOutfits(); break;
                 case Page.Change: DrawChange(); break;
+                case Page.QuickBar: DrawQuickBarPage(); break;
                 case Page.Homes: DrawHomes(); break;
                 case Page.Now: DrawNow(); break;
             }
@@ -643,6 +646,131 @@ public sealed class MainWindow : Window
         if (!canTry) ImGui.EndDisabled();
         Note("Plays the full change once. Your rules take over again at their next change (or press the redo button at the top).");
         if (plugin.Director.LastNote != null) Colored(Muted, plugin.Director.LastNote);
+    }
+
+    // ---- Quick bar -----------------------------------------------------------------------------
+
+    private void DrawQuickBarPage()
+    {
+        Title("Quick bar");
+        Note("Pick a design on the quick bar and press play to change into it now. Here you choose which designs it offers, so it only lists the ones you'd actually switch to.");
+        ImGui.Spacing();
+
+        Check("Show the quick bar", Config.ShowQuickBar, v => Config.ShowQuickBar = v,
+            "Also at the top of this window, or \"/occasion bar\". Right-click the bar to lock or hide it.");
+
+        ImGui.Spacing();
+        var onlyChosen = Config.QuickBarOnlyChosen ? 1 : 0;
+        if (ImGui.RadioButton("Offer every Glamourer design", ref onlyChosen, 0))
+        {
+            Config.QuickBarOnlyChosen = false;
+            Config.Save();
+        }
+        if (ImGui.RadioButton("Offer only the designs I pick", ref onlyChosen, 1))
+        {
+            Config.QuickBarOnlyChosen = true;
+            Config.Save();
+        }
+        if (!Config.QuickBarOnlyChosen) return;
+
+        var designs = plugin.Glamourer.Designs();
+        if (designs.Count == 0)
+        {
+            Colored(Warn, plugin.Glamourer.Available ? "No designs in Glamourer yet." : "Glamourer isn't running, so the list can't be shown.");
+            return;
+        }
+
+        // Picked designs that Glamourer no longer has.
+        var missing = Config.QuickBarDesigns.Count(id => designs.All(d => d.Id != id));
+        if (missing > 0)
+        {
+            Colored(Warn, $"{missing} picked design{(missing == 1 ? " is" : "s are")} no longer in Glamourer.");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Forget them"))
+            {
+                Config.QuickBarDesigns.RemoveAll(id => designs.All(d => d.Id != id));
+                Config.Save();
+            }
+        }
+
+        ImGui.Spacing();
+        ImGui.SetNextItemWidth(260);
+        ImGui.InputTextWithHint("##barFilter", "Search designs or folders...", ref barFilter, 64);
+        var shown = designs.Where(d => barFilter.Length == 0 || d.Path.Contains(barFilter, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        ImGui.SameLine();
+        if (ImGui.Button("Pick all shown"))
+        {
+            foreach (var d in shown)
+                if (!Config.QuickBarDesigns.Contains(d.Id)) Config.QuickBarDesigns.Add(d.Id);
+            Config.Save();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Unpick all shown"))
+        {
+            Config.QuickBarDesigns.RemoveAll(id => shown.Any(d => d.Id == id));
+            Config.Save();
+        }
+        var glamourerPicks = designs.Where(d => d.InGlamourerQuickBar).ToList();
+        if (glamourerPicks.Count > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Add Glamourer's picks"))
+            {
+                foreach (var d in glamourerPicks)
+                    if (!Config.QuickBarDesigns.Contains(d.Id)) Config.QuickBarDesigns.Add(d.Id);
+                Config.Save();
+            }
+            if (ImGui.IsItemHovered()) Tip($"Pick the {glamourerPicks.Count} design{(glamourerPicks.Count == 1 ? "" : "s")} marked \"show in quick design bar\" in Glamourer itself.");
+        }
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        Colored(Muted, $"{designs.Count(d => Config.QuickBarDesigns.Contains(d.Id))} of {designs.Count} picked");
+
+        ImGui.BeginChild("##barDesigns", new Vector2(0, 0));
+        foreach (var group in shown.GroupBy(d => Folder(d.Path)))
+        {
+            var ids = group.Select(d => d.Id).ToList();
+            var picked = ids.Count(Config.QuickBarDesigns.Contains);
+            ImGui.PushID(group.Key);
+
+            // Folder checkbox: ticked = all picked; ticking picks the whole folder, unticking clears it.
+            var all = picked == ids.Count;
+            if (picked > 0 && !all) ImGui.PushStyleColor(ImGuiCol.CheckMark, Muted);
+            var folderOn = picked > 0;
+            if (ImGui.Checkbox("##folder", ref folderOn))
+            {
+                if (all) Config.QuickBarDesigns.RemoveAll(ids.Contains);
+                else foreach (var id in ids) if (!Config.QuickBarDesigns.Contains(id)) Config.QuickBarDesigns.Add(id);
+                Config.Save();
+            }
+            if (picked > 0 && !all) ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) Tip(all ? "Unpick everything in this folder." : "Pick everything in this folder.");
+            ImGui.SameLine();
+            var open = ImGui.TreeNodeEx($"{(group.Key.Length == 0 ? "(no folder)" : group.Key)}  ({picked}/{ids.Count})###tree",
+                barFilter.Length > 0 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
+            if (open)
+            {
+                foreach (var d in group)
+                {
+                    var on = Config.QuickBarDesigns.Contains(d.Id);
+                    if (ImGui.Checkbox($"{d.Name}##{d.Id}", ref on))
+                    {
+                        if (on) Config.QuickBarDesigns.Add(d.Id); else Config.QuickBarDesigns.Remove(d.Id);
+                        Config.Save();
+                    }
+                }
+                ImGui.TreePop();
+            }
+            ImGui.PopID();
+        }
+        ImGui.EndChild();
+    }
+
+    /// <summary>Glamourer folder part of a design path ("Beach/W25 - Maro" -> "Beach").</summary>
+    private static string Folder(string path)
+    {
+        var i = path.LastIndexOf('/');
+        return i < 0 ? string.Empty : path[..i];
     }
 
     // ---- Homes ---------------------------------------------------------------------------------

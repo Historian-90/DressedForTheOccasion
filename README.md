@@ -20,7 +20,7 @@ Changes right after a loading screen, in combat, while mounted and so on happen 
 
 ## Quick bar
 
-A small bar, like Glamourer's quick design bar. Pick a design and press play to change into it now. It's worn whenever no rule fits until you press the bar's refresh button, which hands things back to your "When no rule fits" setting.
+A small bar, like Glamourer's quick design bar. Pick a design and press play to change into it now. On the Quick bar page you choose which designs it offers (one by one or whole folders), so the list only holds what you actually switch to. It's worn whenever no rule fits until you press the bar's refresh button, which hands things back to your "When no rule fits" setting.
 
 ## Requirements
 

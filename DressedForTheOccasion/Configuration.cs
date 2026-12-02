@@ -69,6 +69,12 @@ public class Configuration : IPluginConfiguration
     public bool ShowQuickBar { get; set; } = true;
     public bool QuickBarLocked { get; set; }
 
+    /// <summary>The quick bar offers only <see cref="QuickBarDesigns"/> instead of every design.</summary>
+    public bool QuickBarOnlyChosen { get; set; }
+
+    /// <summary>Designs picked for the quick bar (starts empty; see the Newtonsoft list note in Rule).</summary>
+    public List<Guid> QuickBarDesigns { get; set; } = [];
+
     /// <summary>
     /// Design picked on the quick bar. Worn whenever no rule fits (instead of "When no rule fits")
     /// until it's cleared with the bar's refresh button.

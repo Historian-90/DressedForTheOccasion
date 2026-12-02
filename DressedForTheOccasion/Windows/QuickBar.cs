@@ -48,7 +48,9 @@ public sealed class QuickBar : Window
         {
             selected = id;
             selectedName = name;
-        }, overriding ? Active : null);
+        }, overriding ? Active : null,
+        Config.QuickBarOnlyChosen ? d => Config.QuickBarDesigns.Contains(d.Id) : null,
+        "No designs picked for the quick bar yet. Choose them on the Quick bar page (shirt button, then the bolt).");
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(overriding
                 ? "Worn whenever no rule fits, until you press the refresh button."

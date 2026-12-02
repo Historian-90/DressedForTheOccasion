@@ -28,7 +28,8 @@ public sealed class GlamourerBridge
     public bool Available { get; private set; }
     public string? LastError { get; private set; }
 
-    public record DesignInfo(Guid Id, string Name, string Path);
+    /// <param name="InGlamourerQuickBar">Marked "show in quick design bar" in Glamourer itself.</param>
+    public record DesignInfo(Guid Id, string Name, string Path, bool InGlamourerQuickBar = false);
 
     public GlamourerBridge()
     {
@@ -64,7 +65,7 @@ public sealed class GlamourerBridge
         try
         {
             designs = designListExtended.InvokeFunc()
-                .Select(kv => new DesignInfo(kv.Key, kv.Value.Item1, kv.Value.Item2))
+                .Select(kv => new DesignInfo(kv.Key, kv.Value.Item1, kv.Value.Item2, kv.Value.Item4))
                 .OrderBy(d => d.Path, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
