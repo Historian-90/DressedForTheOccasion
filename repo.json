@@ -3,7 +3,7 @@
     "Author": "CJ",
     "Name": "Dressed for the Occasion",
     "InternalName": "DressedForTheOccasion",
-    "AssemblyVersion": "0.1.3.0",
+    "AssemblyVersion": "0.1.4.0",
     "Punchline": "Your character changes outfits on their own: Glamourer designs picked by where you are, the weather, the time and what you're doing.",
     "Description": "Set simple rules like \"wear my swimsuit when swimming\" or \"wear my winter coat when it snows in Coerthas\", and your character changes into the right Glamourer design by themselves.\n\nWhen an outfit changes, your character shows it: they spin with /twirl, the new look appears mid-spin, and they finish by looking themselves over with /examineself. If you haven't learned /twirl yet, they point to themselves with /me instead. You can also have a short /em line posted with the change.\n\nRequires Glamourer. Everything runs locally; nothing is sent anywhere.",
     "ApplicableVersion": "any",
@@ -19,9 +19,9 @@
     ],
     "DalamudApiLevel": 15,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Historian-90/DressedForTheOccasion/releases/download/v0.1.3/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Historian-90/DressedForTheOccasion/releases/download/v0.1.3/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Historian-90/DressedForTheOccasion/releases/download/v0.1.3/latest.zip",
-    "LastUpdate": 1796189983
+    "DownloadLinkInstall": "https://github.com/Historian-90/DressedForTheOccasion/releases/download/v0.1.4/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Historian-90/DressedForTheOccasion/releases/download/v0.1.4/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Historian-90/DressedForTheOccasion/releases/download/v0.1.4/latest.zip",
+    "LastUpdate": 1796190583
   }
 ]
