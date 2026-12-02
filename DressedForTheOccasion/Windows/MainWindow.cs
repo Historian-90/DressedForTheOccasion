@@ -32,7 +32,8 @@ public sealed class MainWindow : Window
 
     private string designFilter = string.Empty;
     private string listFilter = string.Empty;
-    private (Guid Rule, ConditionKind Kind)? openEditor;
+    private (Guid Rule, ConditionKind Kind)? openEditor;   // asked for from "+ condition", opens next draw
+    private (Guid Rule, ConditionKind Kind)? editing;      // editor popup currently showing (chip kept visible)
     private Guid tryDesign = Guid.Empty;
     private string tryDesignName = string.Empty;
 
@@ -255,10 +256,18 @@ public sealed class MainWindow : Window
     private void DrawChips(Rule rule)
     {
         ImGui.Indent(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+        // A condition picked from "+ condition": open its editor right away, in this same frame.
+        if (openEditor is { } oe && oe.Rule == rule.Id)
+        {
+            ImGui.OpenPopup($"edit{oe.Kind}");
+            editing = oe;
+            openEditor = null;
+        }
         var first = true;
         foreach (var kind in Enum.GetValues<ConditionKind>())
         {
-            if (!rule.Uses(kind) && openEditor != (rule.Id, kind)) continue;
+            // Keep a new, still-empty chip on screen while its editor is open.
+            if (!rule.Uses(kind) && editing != (rule.Id, kind)) continue;
             var label = $"{KindLabel(kind)}: {Summary(rule, kind)}";
             FlowSameLine(ref first, ImGui.CalcTextSize(label).X + ImGui.GetFrameHeight() * 1.6f);
             ImGui.PushStyleColor(ImGuiCol.Button, Chip);
@@ -267,6 +276,7 @@ public sealed class MainWindow : Window
             {
                 listFilter = string.Empty;
                 ImGui.OpenPopup($"edit{kind}");
+                editing = (rule.Id, kind);
             }
             ImGui.PopStyleColor(2);
             if (ImGui.IsItemHovered()) Tip("Click to change.");
@@ -278,12 +288,6 @@ public sealed class MainWindow : Window
             }
             if (ImGui.IsItemHovered()) Tip($"Remove the {KindLabel(kind).ToLowerInvariant()} condition.");
             DrawEditor(rule, kind);
-        }
-
-        if (openEditor is { } oe && oe.Rule == rule.Id)
-        {
-            ImGui.OpenPopup($"edit{oe.Kind}");
-            openEditor = null;
         }
 
         FlowSameLine(ref first, 120);
@@ -356,7 +360,12 @@ public sealed class MainWindow : Window
     private void DrawEditor(Rule rule, ConditionKind kind)
     {
         ImGui.SetNextWindowSizeConstraints(new Vector2(260, 0), new Vector2(420, 460));
-        if (!ImGui.BeginPopup($"edit{kind}")) return;
+        if (!ImGui.BeginPopup($"edit{kind}"))
+        {
+            // Editor closed: an empty chip disappears again.
+            if (editing == (rule.Id, kind)) editing = null;
+            return;
+        }
         var snap = plugin.Engine.Last;
         var changed = false;
         switch (kind)

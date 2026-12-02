@@ -3,6 +3,7 @@
 ## 0.1.1
 - Without /twirl, your character now points to themselves with /me and the new outfit goes on during it, then /examineself plays.
 - The /em chat line is now an optional extra (off by default) that can go with either emote. Turn it on under The change > Chat line.
+- Fixed "+ condition": picking a condition from the menu now opens its editor instead of doing nothing.
 
 ## 0.1.0
 - First version.
