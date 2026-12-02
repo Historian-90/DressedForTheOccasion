@@ -7,7 +7,7 @@ namespace DressedForTheOccasion;
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
 
     /// <summary>When false, no rule is checked and nothing changes.</summary>
     public bool Enabled { get; set; } = true;
@@ -52,8 +52,26 @@ public class Configuration : IPluginConfiguration
     /// <summary>Text after the character's name: "/em &lt;this&gt;".</summary>
     public string ChangeLine { get; set; } = "changes into something new.";
 
-    /// <summary>Within this many seconds of the last shown change, the next one swaps quietly.</summary>
-    public float CooldownSeconds { get; set; } = 20f;
+    /// <summary>Within this many seconds after a shown change ends, the next one swaps quietly. 0 = off.</summary>
+    public float CooldownSeconds { get; set; } = 0f;
+
+    /// <summary>If you're moving when an outfit should change, wait until you stand still to play the scene.</summary>
+    public bool WaitForStill { get; set; } = true;
+
+    /// <summary>Give up waiting after this long and swap quietly.</summary>
+    public float MaxWaitSeconds { get; set; } = 15f;
+
+    // ---- Quick bar ----
+
+    public bool ShowQuickBar { get; set; } = true;
+    public bool QuickBarLocked { get; set; }
+
+    /// <summary>
+    /// Design picked on the quick bar. Worn whenever no rule fits (instead of "When no rule fits")
+    /// until it's cleared with the bar's refresh button.
+    /// </summary>
+    public Guid ManualDesign { get; set; } = Guid.Empty;
+    public string ManualDesignName { get; set; } = string.Empty;
 
     /// <summary>A new choice must hold this long before it's acted on (stops flicker at weather or zone edges).</summary>
     public float SettleSeconds { get; set; } = 1.5f;
@@ -79,6 +97,13 @@ public class Configuration : IPluginConfiguration
                 if (r.Activities.Contains(Activity.Flying) && !r.Activities.Contains(Activity.RidingUnderwater))
                     r.Activities.Add(Activity.RidingUnderwater);
             Version = 3;
+            Save();
+        }
+        if (Version < 4)
+        {
+            // 0.1.3: the 20 s cooldown made changing back (leaving the water) quiet. Off by default now.
+            if (Math.Abs(CooldownSeconds - 20f) < 0.01f) CooldownSeconds = 0f;
+            Version = 4;
             Save();
         }
     }

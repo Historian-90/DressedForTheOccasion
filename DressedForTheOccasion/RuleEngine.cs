@@ -47,7 +47,7 @@ public sealed class RuleEngine
 
         if (GameInfo.Busy())
         {
-            if (GameInfo.InLoadingScreen()) plugin.Director.Stop();
+            if (GameInfo.InLoadingScreen()) plugin.Director.Interrupt();
             wasBusy = true;
             return;
         }
@@ -93,6 +93,20 @@ public sealed class RuleEngine
         plugin.Director.Request(Wanted, quiet, why);
     }
 
+    /// <summary>
+    /// Something outside the rules (the quick bar, "Try it") just put an outfit on. Treat whatever the rules
+    /// want right now as already worn, so they only step in again at their next change.
+    /// </summary>
+    public void AcceptCurrent()
+    {
+        var snap = GameInfo.Read();
+        if (snap == null) return;
+        (Winning, Wanted) = Decide(snap);
+        current = Wanted;
+        candidate = Wanted;
+        candidateSince = DateTime.UtcNow;
+    }
+
     private static bool Same(Outfit? a, Outfit b) => a is { } x && x.Kind == b.Kind && x.Design == b.Design;
 
     public (Rule? Rule, Outfit Outfit) Decide(GameSnapshot snap)
@@ -102,6 +116,8 @@ public sealed class RuleEngine
             if (!rule.Enabled || rule.DesignId == Guid.Empty) continue;
             if (rule.Matches(snap)) return (rule, Outfit.Wear(rule.DesignId, rule.DesignName));
         }
+        if (Config.ManualDesign != Guid.Empty)
+            return (null, Outfit.Wear(Config.ManualDesign, Config.ManualDesignName));
         return (null, Config.Otherwise switch
         {
             OtherwiseMode.RevertToGlamourer => Outfit.Revert,

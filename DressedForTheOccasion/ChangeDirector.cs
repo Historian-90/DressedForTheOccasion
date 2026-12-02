@@ -37,7 +37,14 @@ public sealed unsafe class ChangeDirector
     private DateTime examineAt;
     private Outfit target;
     private bool swapped;
-    private DateTime lastShown = DateTime.MinValue;
+    private DateTime lastShown = DateTime.MinValue;   // when the last shown change finished
+
+    // A change that came in while the character was moving: played once they stand still.
+    private Outfit? waiting;
+    private string waitingWhy = string.Empty;
+    private bool waitingTry;
+    private DateTime waitingSince;
+    private DateTime stillSince = DateTime.MaxValue;
 
     // The emote carrying the change (/twirl, or /me when /twirl isn't known).
     private ushort sceneEmote;
@@ -47,7 +54,7 @@ public sealed unsafe class ChangeDirector
 
     public string Status { get; private set; } = "Waiting";
     public string? LastNote { get; private set; }
-    public bool Running => phase != Phase.Idle;
+    public bool Running => phase != Phase.Idle || waiting != null;
 
     private Configuration Config => plugin.Configuration;
 
@@ -67,11 +74,28 @@ public sealed unsafe class ChangeDirector
         }
 
         var now = DateTime.UtcNow;
+        waiting = null;
         string? reason = null;
         if (quiet) reason = "quiet change";
         else if (!Config.PlayChange && !tryingOut) reason = "change scene turned off";
-        else if (!tryingOut && (now - lastShown).TotalSeconds < Config.CooldownSeconds) reason = "too soon after the last change";
-        else if (GameInfo.IsMoving()) reason = "moving";
+        else if (!tryingOut && Config.CooldownSeconds > 0 && (now - lastShown).TotalSeconds < Config.CooldownSeconds) reason = "too soon after the last change";
+        else if (GameInfo.IsMoving())
+        {
+            if (Config.WaitForStill)
+            {
+                // Walking out of the water and so on: change once they stop, so the scene still plays.
+                Stop();
+                waiting = outfit;
+                waitingWhy = why;
+                waitingTry = tryingOut;
+                waitingSince = now;
+                stillSince = DateTime.MaxValue;
+                Status = "Waiting for you to stand still";
+                Note($"{outfit}: waiting for you to stand still ({why})");
+                return;
+            }
+            reason = "moving";
+        }
         else if (!CanEmote(GameInfo.ExamineSelfEmote)) reason = "can't emote right now";
 
         if (reason != null)
@@ -82,7 +106,6 @@ public sealed unsafe class ChangeDirector
             return;
         }
 
-        lastShown = now;
         target = outfit;
         swapped = false;
 
@@ -124,6 +147,32 @@ public sealed unsafe class ChangeDirector
     {
         var now = DateTime.UtcNow;
         var elapsed = (now - phaseStart).TotalSeconds;
+
+        if (waiting is { } w)
+        {
+            if (GameInfo.IsMoving())
+            {
+                stillSince = DateTime.MaxValue;
+                if ((now - waitingSince).TotalSeconds > Config.MaxWaitSeconds)
+                {
+                    waiting = null;
+                    Stop();
+                    PutOn(w);
+                    Note($"{w}: still moving after {Config.MaxWaitSeconds:0} s, swapped quietly ({waitingWhy})");
+                }
+            }
+            else
+            {
+                if (stillSince == DateTime.MaxValue) stillSince = now;
+                if ((now - stillSince).TotalSeconds >= 0.4)
+                {
+                    waiting = null;
+                    Request(w, quiet: false, waitingWhy + ", after you stopped", waitingTry);
+                }
+            }
+            return;
+        }
+
         switch (phase)
         {
             case Phase.EmoteStarting:
@@ -182,6 +231,28 @@ public sealed unsafe class ChangeDirector
 
     public void Stop()
     {
+        if (phase != Phase.Idle) lastShown = DateTime.UtcNow;
+        phase = Phase.Idle;
+        Status = "Waiting";
+    }
+
+    /// <summary>Loading screen, turning rules off: drop any scene, but put a waiting outfit on right away.</summary>
+    public void Interrupt()
+    {
+        if (waiting is { } w)
+        {
+            waiting = null;
+            PutOn(w);
+            Note($"{w}: swapped during the loading screen ({waitingWhy})");
+        }
+        if (phase is Phase.EmoteStarting or Phase.EmotePlaying && !swapped) PutOn(target);
+        Stop();
+    }
+
+    /// <summary>Forget everything without changing clothes (logging out).</summary>
+    public void Reset()
+    {
+        waiting = null;
         phase = Phase.Idle;
         Status = "Waiting";
     }

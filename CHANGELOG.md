@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+- Changing back now plays the change too (for example walking out of the water). If you're moving when an outfit should change, it waits until you stand still and then plays the full change. Still moving after 15 seconds, or a loading screen, and it just swaps.
+- The rest time between shown changes is now off by default, so every change plays. You can still set one on The change page.
+- New quick bar, like Glamourer's quick design bar: pick a design and press play to change into it now, with the full change. It's then worn whenever no rule fits, in place of "When no rule fits", until you press the bar's refresh button. Rules like swimming still take over while they fit. Turn it on or off at the top of the window or with /occasion bar; right-click the bar to lock or hide it.
+
 ## 0.1.2
 - New "Doing" choices, matching Dynamic Bridge: Wading in water, Floating (still on the water), Riding underwater, and Knocked out.
 - "Flying" now means on a mount in the air only; riding a mount under water is its own choice. Rules that used Flying get Riding underwater added so they keep working the same.

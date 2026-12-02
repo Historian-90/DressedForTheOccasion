@@ -28,6 +28,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windows = new("DressedForTheOccasion");
     private readonly MainWindow mainWindow;
+    private readonly QuickBar quickBar;
 
     public Plugin()
     {
@@ -39,10 +40,12 @@ public sealed class Plugin : IDalamudPlugin
 
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);
+        quickBar = new QuickBar(this);
+        windows.AddWindow(quickBar);
 
         CommandManager.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Dressed for the Occasion. \"/occasion on\" or \"/occasion off\" turns the rules on or off; \"/occasion recheck\" puts on whatever the rules want right now.",
+            HelpMessage = "Open Dressed for the Occasion. \"/occasion on\" or \"/occasion off\" turns the rules on or off; \"/occasion recheck\" puts on whatever the rules want right now; \"/occasion bar\" shows or hides the quick bar.",
         });
 
         PluginInterface.UiBuilder.Draw += windows.Draw;
@@ -75,10 +78,14 @@ public sealed class Plugin : IDalamudPlugin
             case "off":
                 Configuration.Enabled = false;
                 Configuration.Save();
-                Director.Stop();
+                Director.Interrupt();
                 break;
             case "recheck":
                 Engine.Reset();
+                break;
+            case "bar":
+                Configuration.ShowQuickBar = !Configuration.ShowQuickBar;
+                Configuration.Save();
                 break;
             default:
                 ToggleMain();
@@ -90,7 +97,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnLogout(int type, int code)
     {
-        Director.Stop();
+        Director.Reset();
         Engine.Reset();
     }
 
@@ -98,6 +105,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
+            quickBar.IsOpen = Configuration.ShowQuickBar && ClientState.IsLoggedIn;
             Engine.Tick();
             Director.Tick();
         }

@@ -104,7 +104,7 @@ public sealed class MainWindow : Window
             Config.Enabled = on;
             Config.Save();
             if (on) plugin.Engine.Reset();
-            else plugin.Director.Stop();
+            else plugin.Director.Interrupt();
         }
         if (ImGui.IsItemHovered()) Tip("Untick to stop all automatic outfit changes. Nothing you're wearing changes when you untick it.");
 
@@ -116,6 +116,15 @@ public sealed class MainWindow : Window
             Config.Save();
         }
         if (ImGui.IsItemHovered()) Tip("Your character twirls (or points to themselves with /me) and looks themselves over when an outfit changes. Untick to just swap.");
+
+        ImGui.SameLine();
+        var bar = Config.ShowQuickBar;
+        if (ImGui.Checkbox("Quick bar", ref bar))
+        {
+            Config.ShowQuickBar = bar;
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered()) Tip("A small bar to change into any design now, like Glamourer's quick design bar. Its pick is worn whenever no rule fits, until you press its refresh button. \"/occasion bar\" also shows or hides it.");
 
         ImGui.SameLine();
         if (ImGuiComponents.IconButton("recheck", FontAwesomeIcon.Redo)) plugin.Engine.Reset();
@@ -232,7 +241,7 @@ public sealed class MainWindow : Window
             Config.Save();
         }
         if (ImGui.IsItemHovered())
-            Tip("Leave: keep wearing whatever the last rule put on.\nHand back: undo our changes and let Glamourer's own automation (or your real gear) show.\nWear a design: your everyday outfit.");
+            Tip("Leave: keep wearing whatever the last rule put on.\nHand back: undo our changes and let Glamourer's own automation (or your real gear) show.\nWear a design: your everyday outfit.\n\nA design picked on the quick bar takes this place until you press the bar's refresh button.");
         if (Config.Otherwise == OtherwiseMode.WearDesign)
         {
             ImGui.SameLine();
@@ -242,6 +251,14 @@ public sealed class MainWindow : Window
                 Config.OtherwiseDesignName = name;
             });
         }
+        DrawManualNote();
+    }
+
+    private void DrawManualNote()
+    {
+        if (Config.ManualDesign == Guid.Empty) return;
+        var name = plugin.Glamourer.Find(Config.ManualDesign)?.Name ?? Config.ManualDesignName;
+        Colored(Accent, $"Right now the quick bar's \"{name}\" is used instead. Press refresh on the quick bar to go back to this.");
     }
 
     private void Move(Rule rule, int by)
@@ -518,32 +535,11 @@ public sealed class MainWindow : Window
 
     private void DesignCombo(string id, Guid current, string savedName, float width, Action<Guid, string> set)
     {
-        var found = plugin.Glamourer.Find(current);
-        var preview = current == Guid.Empty ? "(choose a design)"
-            : found != null ? found.Name
-            : savedName.Length > 0 ? $"{savedName} (missing)" : "(missing design)";
-        ImGui.SetNextItemWidth(width);
-        if (!ImGui.BeginCombo(id, preview, ImGuiComboFlags.HeightLarge)) return;
-        if (ImGui.IsWindowAppearing())
+        DesignPicker.Combo(plugin, id, current, savedName, width, ref designFilter, (pid, name) =>
         {
-            designFilter = string.Empty;
-            plugin.Glamourer.Designs(force: true);
-            ImGui.SetKeyboardFocusHere();
-        }
-        ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##designFilter", "Search designs...", ref designFilter, 64);
-        var designs = plugin.Glamourer.Designs();
-        if (designs.Count == 0) Note(plugin.Glamourer.Available ? "No designs in Glamourer yet." : "Glamourer isn't running.");
-        foreach (var d in designs)
-        {
-            if (designFilter.Length > 0 && !d.Path.Contains(designFilter, StringComparison.CurrentCultureIgnoreCase)) continue;
-            if (ImGui.Selectable($"{d.Path}##{d.Id}", d.Id == current))
-            {
-                set(d.Id, d.Name);
-                Config.Save();
-            }
-        }
-        ImGui.EndCombo();
+            set(pid, name);
+            Config.Save();
+        });
     }
 
     // ---- The change ----------------------------------------------------------------------------
@@ -602,8 +598,16 @@ public sealed class MainWindow : Window
 
         ImGui.Spacing();
         Heading("Timing");
-        Slider("Wait between shown changes##cool", Config.CooldownSeconds, 0f, 120f, "%.0f s", v => Config.CooldownSeconds = v,
-            "If another change comes sooner than this, it swaps quietly so you're not emoting all the time.");
+        Check("Wait until you stand still", Config.WaitForStill, v => Config.WaitForStill = v,
+            "If you're moving when an outfit should change (walking out of the water, say), the change plays once you stop instead of swapping quietly.");
+        if (Config.WaitForStill)
+        {
+            ImGui.SameLine();
+            Slider("Give up after##maxwait", Config.MaxWaitSeconds, 3f, 60f, "%.0f s", v => Config.MaxWaitSeconds = v,
+                "Still moving after this long: the outfit just swaps.");
+        }
+        Slider("Rest between shown changes##cool", Config.CooldownSeconds, 0f, 120f, Config.CooldownSeconds < 0.5f ? "off" : "%.0f s", v => Config.CooldownSeconds = v,
+            "After a change finishes, changes within this time swap quietly so you're not emoting all the time. Off: every change plays.");
         Slider("Hold before changing##settle", Config.SettleSeconds, 0f, 10f, "%.1f s", v => Config.SettleSeconds = v,
             "A new choice has to stay the same this long first. Stops flicker at weather changes or zone edges.");
         Check("Change quietly right after a loading screen", Config.QuietAfterZoning, v => Config.QuietAfterZoning = v,
@@ -618,7 +622,10 @@ public sealed class MainWindow : Window
         var canTry = tryDesign != Guid.Empty && !plugin.Director.Running;
         if (!canTry) ImGui.BeginDisabled();
         if (ImGui.Button("Change into it now"))
+        {
             plugin.Director.Request(Outfit.Wear(tryDesign, tryDesignName), quiet: false, "trying it out", tryingOut: true);
+            plugin.Engine.AcceptCurrent();
+        }
         if (!canTry) ImGui.EndDisabled();
         Note("Plays the full change once. Your rules take over again at their next change (or press the redo button at the top).");
         if (plugin.Director.LastNote != null) Colored(Muted, plugin.Director.LastNote);
@@ -691,6 +698,8 @@ public sealed class MainWindow : Window
         ImGui.Spacing();
         Line("Winning rule", e.Winning != null ? $"#{Config.Rules.IndexOf(e.Winning) + 1}: {e.Winning.DesignName}" : "none");
         Line("Wants", e.Wanted.ToString());
+        if (Config.ManualDesign != Guid.Empty)
+            Line("Quick bar", $"{plugin.Glamourer.Find(Config.ManualDesign)?.Name ?? Config.ManualDesignName} (used when no rule fits)");
         Line("Last put on", e.Current?.ToString() ?? "nothing yet");
         Line("Change scene", plugin.Director.Status);
         if (plugin.Director.LastNote != null) Line("Last change", plugin.Director.LastNote);
