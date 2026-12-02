@@ -12,6 +12,9 @@ public class Configuration : IPluginConfiguration
     /// <summary>When false, no rule is checked and nothing changes.</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>Don't check rules inside duties (dungeons, trials, raids...). Outfits stay as they were.</summary>
+    public bool PauseInDuties { get; set; } = true;
+
     public List<Rule> Rules { get; set; } = [];
 
     public OtherwiseMode Otherwise { get; set; } = OtherwiseMode.LeaveAsIs;

@@ -109,6 +109,15 @@ public sealed class MainWindow : Window
         if (ImGui.IsItemHovered()) Tip("Untick to stop all automatic outfit changes. Nothing you're wearing changes when you untick it.");
 
         ImGui.SameLine();
+        var duty = Config.PauseInDuties;
+        if (ImGui.Checkbox("Pause in duties", ref duty))
+        {
+            Config.PauseInDuties = duty;
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered()) Tip("Inside dungeons, trials, raids and other duties, no rule changes your outfit (so a puddle mid-fight doesn't put you in swimwear). Your outfit is sorted out again when you leave.");
+
+        ImGui.SameLine();
         var scene = Config.PlayChange;
         if (ImGui.Checkbox("Show the change", ref scene))
         {
@@ -345,6 +354,7 @@ public sealed class MainWindow : Window
         Activity.Flying => "On a mount in the air.",
         Activity.RidingUnderwater => "On a mount under the water.",
         Activity.Dead => "Knocked out, waiting to be raised.",
+        Activity.InDuty => "Only works with \"Pause in duties\" turned off at the top of the window.",
         _ => null,
     };
 
@@ -711,6 +721,7 @@ public sealed class MainWindow : Window
         Line("/me", me == 0 ? "not found" : $"emote {me}");
         Line("Emote playing", GameInfo.CurrentEmote() is var cur and > 0 ? $"{GameInfo.EmoteName(cur)} ({cur})" : "none");
         if (!Config.Enabled) Colored(Warn, "Rules are off (top of the window).");
+        else if (e.PausedForDuty) Colored(Warn, "Paused: you're in a duty (\"Pause in duties\" at the top).");
     }
 
     // ---- Small helpers -------------------------------------------------------------------------

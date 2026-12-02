@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.4
+- New "Pause in duties" setting at the top of the window, on by default: inside dungeons, trials, raids and other duties no rule changes your outfit, so running through a puddle mid-fight won't put you in swimwear. Your outfit is sorted out again when you leave. The "In a duty" condition only works with this turned off.
+
 ## 0.1.3
 - Changing back now plays the change too (for example walking out of the water). If you're moving when an outfit should change, it waits until you stand still and then plays the full change. Still moving after 15 seconds, or a loading screen, and it just swaps.
 - The rest time between shown changes is now off by default, so every change plays. You can still set one on The change page.

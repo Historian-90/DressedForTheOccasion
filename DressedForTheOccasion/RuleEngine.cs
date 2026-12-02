@@ -22,6 +22,7 @@ public sealed class RuleEngine
     public Rule? Winning { get; private set; }
     public Outfit Wanted { get; private set; } = Outfit.Nothing;
     public Outfit? Current => current;
+    public bool PausedForDuty { get; private set; }
 
     private Configuration Config => plugin.Configuration;
 
@@ -66,6 +67,13 @@ public sealed class RuleEngine
 
         (Winning, Wanted) = Decide(snap);
         if (!Config.Enabled) return;
+        PausedForDuty = Config.PauseInDuties && snap.Activities.Contains(Activity.InDuty);
+        if (PausedForDuty)
+        {
+            // Leave whatever they're wearing alone; nothing queued from before the duty either.
+            candidate = null;
+            return;
+        }
         if (Wanted.Kind == OutfitKind.LeaveAsIs)
         {
             // Nothing to wear: remember that, so coming back into a rule changes again.
