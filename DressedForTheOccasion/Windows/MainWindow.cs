@@ -319,6 +319,18 @@ public sealed class MainWindow : Window
         if (ImGui.GetContentRegionAvail().X < width) ImGui.NewLine();
     }
 
+    private static string? ActivityTip(Activity a) => a switch
+    {
+        Activity.Wading => "Standing or walking in water that isn't deep enough to swim.",
+        Activity.Swimming => "On the surface of the water, moving or not.",
+        Activity.Floating => "On the surface and not moving. A rule with Swimming also covers this.",
+        Activity.Diving => "Under the water, not on a mount.",
+        Activity.Flying => "On a mount in the air.",
+        Activity.RidingUnderwater => "On a mount under the water.",
+        Activity.Dead => "Knocked out, waiting to be raised.",
+        _ => null,
+    };
+
     private static string KindLabel(ConditionKind kind) => kind switch
     {
         ConditionKind.Activity => "Doing",
@@ -371,8 +383,12 @@ public sealed class MainWindow : Window
         switch (kind)
         {
             case ConditionKind.Activity:
-                foreach (var a in Enum.GetValues<Activity>())
+                foreach (var a in GameInfo.ActivityOrder)
+                {
                     changed |= Toggle(GameInfo.ActivityName(a), rule.Activities, a);
+                    if (ImGui.IsItemHovered() && ActivityTip(a) is { } tip) Tip(tip);
+                }
+                if (GameInfo.WadingBroken) Colored(Warn, "Wading can't be detected after the last game patch; it'll come back with a plugin update.");
                 break;
 
             case ConditionKind.Time:

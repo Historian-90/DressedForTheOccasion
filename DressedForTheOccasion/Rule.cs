@@ -17,6 +17,11 @@ public enum Activity
     Fishing,
     InDuty,
     Performing,
+    // Added in 0.1.2 (kept at the end: saved rules store these as numbers).
+    Wading,
+    Floating,
+    RidingUnderwater,
+    Dead,
 }
 
 /// <summary>Eorzea time of day. Morning 6-12, Afternoon 12-18, Evening 18-22, Night 22-6.</summary>

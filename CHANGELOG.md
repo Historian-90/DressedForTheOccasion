@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+- New "Doing" choices, matching Dynamic Bridge: Wading in water, Floating (still on the water), Riding underwater, and Knocked out.
+- "Flying" now means on a mount in the air only; riding a mount under water is its own choice. Rules that used Flying get Riding underwater added so they keep working the same.
+- The Doing list is grouped (water, mounts, combat, crafting and gathering), and the water and mount choices explain themselves when you hover them.
+
 ## 0.1.1
 - Without /twirl, your character now points to themselves with /me and the new outfit goes on during it, then /examineself plays.
 - The /em chat line is now an optional extra (off by default) that can go with either emote. Turn it on under The change > Chat line.

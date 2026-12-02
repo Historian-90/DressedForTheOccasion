@@ -7,7 +7,7 @@ namespace DressedForTheOccasion;
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
 
     /// <summary>When false, no rule is checked and nothing changes.</summary>
     public bool Enabled { get; set; } = true;
@@ -70,6 +70,15 @@ public class Configuration : IPluginConfiguration
             // 0.1.0 posted the /em line by default; it's an optional extra now that /me is the fallback.
             PostChangeLine = false;
             Version = 2;
+            Save();
+        }
+        if (Version < 3)
+        {
+            // 0.1.2 split "Flying" into Flying (air) and Riding underwater; keep old rules matching both.
+            foreach (var r in Rules)
+                if (r.Activities.Contains(Activity.Flying) && !r.Activities.Contains(Activity.RidingUnderwater))
+                    r.Activities.Add(Activity.RidingUnderwater);
+            Version = 3;
             Save();
         }
     }

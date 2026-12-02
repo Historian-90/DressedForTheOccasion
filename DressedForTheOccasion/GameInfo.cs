@@ -53,10 +53,16 @@ public static unsafe class GameInfo
         };
 
         var mounted = c[ConditionFlag.Mounted];
-        if (c[ConditionFlag.Swimming] && !mounted) s.Activities.Add(Activity.Swimming);
-        if (c[ConditionFlag.Diving] && !mounted) s.Activities.Add(Activity.Diving);
-        if (mounted && !c[ConditionFlag.InFlight] && !c[ConditionFlag.Diving]) s.Activities.Add(Activity.Mounted);
-        if (mounted && (c[ConditionFlag.InFlight] || c[ConditionFlag.Diving])) s.Activities.Add(Activity.Flying);
+        var swimming = c[ConditionFlag.Swimming];
+        var diving = c[ConditionFlag.Diving];
+        if (swimming && !mounted) s.Activities.Add(Activity.Swimming);
+        if (swimming && !mounted && !s.Moving) s.Activities.Add(Activity.Floating);
+        if (diving && !mounted) s.Activities.Add(Activity.Diving);
+        if (!swimming && !diving && !mounted && InShallowWater(chara)) s.Activities.Add(Activity.Wading);
+        if (mounted && !c[ConditionFlag.InFlight] && !diving) s.Activities.Add(Activity.Mounted);
+        if (mounted && c[ConditionFlag.InFlight] && !diving) s.Activities.Add(Activity.Flying);
+        if (mounted && diving) s.Activities.Add(Activity.RidingUnderwater);
+        if (me.IsDead) s.Activities.Add(Activity.Dead);
         if (c[ConditionFlag.InCombat]) s.Activities.Add(Activity.InCombat);
         if (chara->IsWeaponDrawn) s.Activities.Add(Activity.WeaponDrawn);
         if (c[ConditionFlag.Crafting] || c[ConditionFlag.ExecutingCraftingAction]) s.Activities.Add(Activity.Crafting);
@@ -65,6 +71,27 @@ public static unsafe class GameInfo
         if (InDuty()) s.Activities.Add(Activity.InDuty);
         if (c[ConditionFlag.Performing]) s.Activities.Add(Activity.Performing);
         return s;
+    }
+
+    /// <summary>
+    /// Byte on the character that is 1 while standing in water (not yet swimming). ClientStructs doesn't
+    /// name it; this is the same offset ECommons' CharacterFunctions.IsInWater uses (inside MoveController).
+    /// Anything other than 0/1 means a game patch moved it, so we stop trusting it.
+    /// </summary>
+    private const int InWaterOffset = 0x5AC;
+    public static bool WadingBroken { get; private set; }
+
+    private static bool InShallowWater(Character* chara)
+    {
+        if (WadingBroken) return false;
+        var value = *((byte*)chara + InWaterOffset);
+        if (value > 1)
+        {
+            WadingBroken = true;
+            Plugin.Log.Warning($"In-water flag read {value}; wading detection turned off until the plugin is updated.");
+            return false;
+        }
+        return value == 1;
     }
 
     /// <summary>Times the rules shouldn't be checked: loading screens, cutscenes, GPose, logging out.</summary>
@@ -276,13 +303,27 @@ public static unsafe class GameInfo
     private static string Capitalize(string s) =>
         string.Join(' ', s.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..]));
 
+    /// <summary>Order the activity checklist is shown in (grouped, not enum order).</summary>
+    public static readonly Activity[] ActivityOrder =
+    [
+        Activity.Wading, Activity.Swimming, Activity.Floating, Activity.Diving,
+        Activity.Mounted, Activity.Flying, Activity.RidingUnderwater,
+        Activity.InCombat, Activity.WeaponDrawn, Activity.Dead, Activity.InDuty,
+        Activity.Crafting, Activity.Gathering, Activity.Fishing, Activity.Performing,
+    ];
+
     public static string ActivityName(Activity a) => a switch
     {
         Activity.InCombat => "In combat",
         Activity.WeaponDrawn => "Weapon drawn",
         Activity.InDuty => "In a duty",
         Activity.Performing => "Playing an instrument",
-        Activity.Flying => "Flying (or riding underwater)",
+        Activity.Flying => "Flying",
+        Activity.Wading => "Wading in water",
+        Activity.Floating => "Floating (still on the water)",
+        Activity.RidingUnderwater => "Riding underwater",
+        Activity.Dead => "Knocked out",
+        Activity.Mounted => "Mounted (on the ground)",
         _ => a.ToString(),
     };
 }
