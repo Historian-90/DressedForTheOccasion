@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Author>CJ</Author>
+    <Name>Dressed for the Occasion</Name>
+    <Punchline>Your character changes outfits on their own: Glamourer designs picked by where you are, the weather, the time and what you're doing.</Punchline>
+    <Description>Set simple rules like "wear my swimsuit when swimming" or "wear my winter coat when it snows in Coerthas", and your character changes into the right Glamourer design by themselves.
+
+When an outfit changes, your character shows it: they spin with /twirl, the new look appears mid-spin, and they finish by looking themselves over with /examineself. If you haven't learned /twirl yet, a short /em line plays instead.
+
+Requires Glamourer. Everything runs locally; nothing is sent anywhere.</Description>
+    <RepoUrl>https://github.com/Historian-90/DressedForTheOccasion</RepoUrl>
+    <Tags>glamourer;outfit;glamour;roleplay;rp;immersion;automation</Tags>
+  </PropertyGroup>
+</Project>

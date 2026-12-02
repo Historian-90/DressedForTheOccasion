@@ -1,0 +1,722 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Components;
+using Dalamud.Interface.Windowing;
+
+namespace DressedForTheOccasion.Windows;
+
+/// <summary>
+/// Laid out like Outer Voice, EasyIsle and Creature Comforts: a header, an icon rail on the left, one page
+/// at a time on the right. Each rule reads as a sentence: "Wear [design] when [Swimming] [Costa del Sol]".
+/// </summary>
+public sealed class MainWindow : Window
+{
+    private static readonly Vector4 Muted = new(0.65f, 0.65f, 0.65f, 1f);
+    private static readonly Vector4 Warn = new(1f, 0.75f, 0.35f, 1f);
+    private static readonly Vector4 Bad = new(1f, 0.45f, 0.45f, 1f);
+    private static readonly Vector4 Good = new(0.55f, 0.9f, 0.55f, 1f);
+    private static readonly Vector4 Accent = new(0.55f, 0.42f, 0.85f, 1f);
+    private static readonly Vector4 Chip = new(0.30f, 0.25f, 0.45f, 1f);
+    private static readonly Vector4 ChipHover = new(0.40f, 0.33f, 0.60f, 1f);
+    private const float RailWidth = 46f;
+
+    private enum Page { Outfits, Change, Homes, Now }
+
+    private readonly Plugin plugin;
+    private Page page = Page.Outfits;
+    private string? pageError;
+
+    private string designFilter = string.Empty;
+    private string listFilter = string.Empty;
+    private (Guid Rule, ConditionKind Kind)? openEditor;
+    private Guid tryDesign = Guid.Empty;
+    private string tryDesignName = string.Empty;
+
+    private Configuration Config => plugin.Configuration;
+
+    public MainWindow(Plugin plugin) : base("Dressed for the Occasion###DressedForTheOccasionMain")
+    {
+        this.plugin = plugin;
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 420) };
+        Size = new Vector2(820, 600);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    public override void Draw()
+    {
+        DrawHeader();
+        ImGui.Separator();
+
+        ImGui.BeginChild("##rail", new Vector2(RailWidth, 0));
+        RailButton(Page.Outfits, FontAwesomeIcon.Tshirt, "Outfits\nWhich Glamourer design to wear, and when.");
+        RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl, the /em line, /examineself.");
+        RailButton(Page.Homes, FontAwesomeIcon.Home, "Homes\nHouses and apartments your rules can name.");
+        RailButton(Page.Now, FontAwesomeIcon.Eye, "Right now\nWhat the plugin sees, and which rule is winning.");
+        ImGui.EndChild();
+
+        ImGui.SameLine();
+        ImGui.BeginChild("##page", Vector2.Zero);
+        try
+        {
+            switch (page)
+            {
+                case Page.Outfits: DrawOutfits(); break;
+                case Page.Change: DrawChange(); break;
+                case Page.Homes: DrawHomes(); break;
+                case Page.Now: DrawNow(); break;
+            }
+            pageError = null;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error(ex, $"{page} page failed");
+            pageError = ex.ToString();
+        }
+        if (pageError != null)
+        {
+            Colored(Bad, $"Something went wrong drawing the {page} page.");
+            if (ImGui.Button("Copy error")) ImGui.SetClipboardText(pageError);
+        }
+        ImGui.EndChild();
+    }
+
+    private void RailButton(Page target, FontAwesomeIcon icon, string tooltip)
+    {
+        var size = new Vector2(RailWidth - 8, RailWidth - 8);
+        var clicked = page == target
+            ? ImGuiComponents.IconButton((int)target, icon, Accent, Accent, Accent, size)
+            : ImGuiComponents.IconButton((int)target, icon, new Vector4(0, 0, 0, 0), null, null, size);
+        if (clicked) page = target;
+        if (ImGui.IsItemHovered()) Tip(tooltip);
+        ImGui.Spacing();
+    }
+
+    private void DrawHeader()
+    {
+        var on = Config.Enabled;
+        if (ImGui.Checkbox("Rules on", ref on))
+        {
+            Config.Enabled = on;
+            Config.Save();
+            if (on) plugin.Engine.Reset();
+            else plugin.Director.Stop();
+        }
+        if (ImGui.IsItemHovered()) Tip("Untick to stop all automatic outfit changes. Nothing you're wearing changes when you untick it.");
+
+        ImGui.SameLine();
+        var scene = Config.PlayChange;
+        if (ImGui.Checkbox("Show the change", ref scene))
+        {
+            Config.PlayChange = scene;
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered()) Tip("Your character twirls (or posts a line) and looks themselves over when an outfit changes. Untick to just swap.");
+
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton("recheck", FontAwesomeIcon.Redo)) plugin.Engine.Reset();
+        if (ImGui.IsItemHovered()) Tip("Put on whatever the rules want right now (quietly).");
+
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        if (plugin.Glamourer.Available) Colored(Good, "Glamourer connected");
+        else Colored(Warn, "Glamourer not found");
+    }
+
+    // ---- Outfits -------------------------------------------------------------------------------
+
+    private void DrawOutfits()
+    {
+        Title("Outfits");
+        Note("Rules are checked from the top; the first one that fits wins. Inside one chip any choice counts; different chips must all fit.");
+        ImGui.Spacing();
+
+        Rule? moveUp = null, moveDown = null, remove = null;
+        for (var i = 0; i < Config.Rules.Count; i++)
+        {
+            var rule = Config.Rules[i];
+            ImGui.PushID(rule.Id.ToString());
+            var winning = plugin.Engine.Winning == rule;
+            var cardStart = ImGui.GetCursorScreenPos();
+            var pad = ImGui.GetStyle().FramePadding;
+            ImGui.SetCursorScreenPos(cardStart + pad);
+            ImGui.BeginGroup();
+
+            var enabled = rule.Enabled;
+            if (ImGui.Checkbox("##on", ref enabled))
+            {
+                rule.Enabled = enabled;
+                Config.Save();
+            }
+            if (ImGui.IsItemHovered()) Tip(enabled ? "On. Untick to skip this rule." : "Off: skipped.");
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Wear");
+            ImGui.SameLine();
+            DesignCombo("##design", rule.DesignId, rule.DesignName, 230, (id, name) =>
+            {
+                rule.DesignId = id;
+                rule.DesignName = name;
+            });
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(Enum.GetValues<ConditionKind>().Any(rule.Uses) ? "when" : "always");
+
+            // Buttons on the right.
+            var right = ImGui.GetWindowContentRegionMax().X - 3 * (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+            ImGui.SameLine(right);
+            if (ImGuiComponents.IconButton("up", FontAwesomeIcon.ArrowUp) && i > 0) moveUp = rule;
+            if (ImGui.IsItemHovered()) Tip("Move up (checked earlier).");
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButton("down", FontAwesomeIcon.ArrowDown) && i < Config.Rules.Count - 1) moveDown = rule;
+            if (ImGui.IsItemHovered()) Tip("Move down.");
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButton("del", FontAwesomeIcon.Trash) && ImGui.GetIO().KeyCtrl) remove = rule;
+            if (ImGui.IsItemHovered()) Tip("Hold Ctrl and click to delete this rule.");
+
+            DrawChips(rule);
+
+            var quiet = rule.QuietChange;
+            if (ImGui.Checkbox("Change quietly##quiet", ref quiet))
+            {
+                rule.QuietChange = quiet;
+                Config.Save();
+            }
+            if (ImGui.IsItemHovered()) Tip("For this rule, swap without the twirl or /em line (handy for combat or mount outfits).");
+            if (rule.DesignId == Guid.Empty)
+            {
+                ImGui.SameLine();
+                Colored(Warn, "Pick a design for this rule to work.");
+            }
+            ImGui.EndGroup();
+            // A rounded frame around the card; green while this rule is the one being worn.
+            var cardEnd = new Vector2(cardStart.X + ImGui.GetContentRegionAvail().X, ImGui.GetItemRectMax().Y + pad.Y);
+            ImGui.GetWindowDrawList().AddRect(cardStart, cardEnd,
+                ImGui.GetColorU32(winning ? Good : new Vector4(1, 1, 1, 0.18f)), 6f, ImDrawFlags.None, winning ? 2f : 1f);
+            ImGui.SetCursorScreenPos(new Vector2(cardStart.X, cardEnd.Y + 2));
+            ImGui.Dummy(new Vector2(0, 0));
+            ImGui.PopID();
+            ImGui.Spacing();
+        }
+
+        if (moveUp != null) Move(moveUp, -1);
+        if (moveDown != null) Move(moveDown, 1);
+        if (remove != null)
+        {
+            Config.Rules.Remove(remove);
+            Config.Save();
+        }
+
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, "New rule"))
+        {
+            Config.Rules.Add(new Rule());
+            Config.Save();
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("When no rule fits:");
+        ImGui.SameLine();
+        string[] modes = ["Leave the outfit as it is", "Hand back to Glamourer", "Wear a design"];
+        var mode = (int)Config.Otherwise;
+        ImGui.SetNextItemWidth(210);
+        if (ImGui.Combo("##otherwise", ref mode, modes, modes.Length))
+        {
+            Config.Otherwise = (OtherwiseMode)mode;
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            Tip("Leave: keep wearing whatever the last rule put on.\nHand back: undo our changes and let Glamourer's own automation (or your real gear) show.\nWear a design: your everyday outfit.");
+        if (Config.Otherwise == OtherwiseMode.WearDesign)
+        {
+            ImGui.SameLine();
+            DesignCombo("##otherwiseDesign", Config.OtherwiseDesign, Config.OtherwiseDesignName, 230, (id, name) =>
+            {
+                Config.OtherwiseDesign = id;
+                Config.OtherwiseDesignName = name;
+            });
+        }
+    }
+
+    private void Move(Rule rule, int by)
+    {
+        var i = Config.Rules.IndexOf(rule);
+        var j = i + by;
+        if (i < 0 || j < 0 || j >= Config.Rules.Count) return;
+        (Config.Rules[i], Config.Rules[j]) = (Config.Rules[j], Config.Rules[i]);
+        Config.Save();
+    }
+
+    private void DrawChips(Rule rule)
+    {
+        ImGui.Indent(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+        var first = true;
+        foreach (var kind in Enum.GetValues<ConditionKind>())
+        {
+            if (!rule.Uses(kind) && openEditor != (rule.Id, kind)) continue;
+            var label = $"{KindLabel(kind)}: {Summary(rule, kind)}";
+            FlowSameLine(ref first, ImGui.CalcTextSize(label).X + ImGui.GetFrameHeight() * 1.6f);
+            ImGui.PushStyleColor(ImGuiCol.Button, Chip);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ChipHover);
+            if (ImGui.SmallButton($"{label}##chip{kind}"))
+            {
+                listFilter = string.Empty;
+                ImGui.OpenPopup($"edit{kind}");
+            }
+            ImGui.PopStyleColor(2);
+            if (ImGui.IsItemHovered()) Tip("Click to change.");
+            ImGui.SameLine(0, 2);
+            if (ImGui.SmallButton($"x##clear{kind}"))
+            {
+                rule.Clear(kind);
+                Config.Save();
+            }
+            if (ImGui.IsItemHovered()) Tip($"Remove the {KindLabel(kind).ToLowerInvariant()} condition.");
+            DrawEditor(rule, kind);
+        }
+
+        if (openEditor is { } oe && oe.Rule == rule.Id)
+        {
+            ImGui.OpenPopup($"edit{oe.Kind}");
+            openEditor = null;
+        }
+
+        FlowSameLine(ref first, 120);
+        if (ImGui.SmallButton("+ condition")) ImGui.OpenPopup("addCondition");
+        if (ImGui.BeginPopup("addCondition"))
+        {
+            foreach (var kind in Enum.GetValues<ConditionKind>())
+            {
+                if (rule.Uses(kind)) continue;
+                if (ImGui.Selectable(KindLabel(kind)))
+                {
+                    listFilter = string.Empty;
+                    openEditor = (rule.Id, kind);
+                }
+            }
+            ImGui.EndPopup();
+        }
+        ImGui.Unindent(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+    }
+
+    private static void FlowSameLine(ref bool first, float width)
+    {
+        if (first)
+        {
+            first = false;
+            return;
+        }
+        ImGui.SameLine();
+        if (ImGui.GetContentRegionAvail().X < width) ImGui.NewLine();
+    }
+
+    private static string KindLabel(ConditionKind kind) => kind switch
+    {
+        ConditionKind.Activity => "Doing",
+        ConditionKind.Place => "In",
+        ConditionKind.Home => "At home",
+        ConditionKind.Weather => "Weather",
+        ConditionKind.Time => "Time",
+        ConditionKind.Job => "Job",
+        _ => kind.ToString(),
+    };
+
+    private string Summary(Rule rule, ConditionKind kind)
+    {
+        IEnumerable<string> names = kind switch
+        {
+            ConditionKind.Activity => rule.Activities.Select(GameInfo.ActivityName),
+            ConditionKind.Place => rule.Places.Select(GameInfo.PlaceName),
+            ConditionKind.Home => HomeNames(rule),
+            ConditionKind.Weather => rule.Weathers.Select(GameInfo.WeatherName).Distinct(),
+            ConditionKind.Time => rule.Times.Select(t => t.ToString()),
+            ConditionKind.Job => rule.Jobs.Select(GameInfo.JobName),
+            _ => [],
+        };
+        var list = names.ToList();
+        if (list.Count == 0) return "(pick...)";
+        return list.Count <= 3 ? string.Join(", ", list) : $"{string.Join(", ", list.Take(2))} +{list.Count - 2} more";
+    }
+
+    private IEnumerable<string> HomeNames(Rule rule)
+    {
+        if (rule.AnyOwnHome) yield return "any of mine";
+        if (rule.AnyHouse) yield return "any house";
+        foreach (var h in rule.Homes)
+            yield return Config.SavedHomes.FirstOrDefault(s => s.HouseId == h)?.Label is { Length: > 0 } l ? l : "a saved home";
+    }
+
+    // ---- Condition editors ---------------------------------------------------------------------
+
+    private void DrawEditor(Rule rule, ConditionKind kind)
+    {
+        ImGui.SetNextWindowSizeConstraints(new Vector2(260, 0), new Vector2(420, 460));
+        if (!ImGui.BeginPopup($"edit{kind}")) return;
+        var snap = plugin.Engine.Last;
+        var changed = false;
+        switch (kind)
+        {
+            case ConditionKind.Activity:
+                foreach (var a in Enum.GetValues<Activity>())
+                    changed |= Toggle(GameInfo.ActivityName(a), rule.Activities, a);
+                break;
+
+            case ConditionKind.Time:
+                changed |= Toggle("Morning (6:00-12:00 ET)", rule.Times, TimeOfDay.Morning);
+                changed |= Toggle("Afternoon (12:00-18:00 ET)", rule.Times, TimeOfDay.Afternoon);
+                changed |= Toggle("Evening (18:00-22:00 ET)", rule.Times, TimeOfDay.Evening);
+                changed |= Toggle("Night (22:00-6:00 ET)", rule.Times, TimeOfDay.Night);
+                break;
+
+            case ConditionKind.Place:
+                if (snap != null && !rule.Places.Contains(snap.Territory) && ImGui.Button($"Add where I am ({GameInfo.PlaceName(snap.Territory)})"))
+                {
+                    rule.Places.Add(snap.Territory);
+                    changed = true;
+                }
+                changed |= FilteredList(rule.Places, GameInfo.Places().Select(p => (p.Id, p.Name, p.Region)));
+                break;
+
+            case ConditionKind.Weather:
+                if (snap != null && snap.Weather != 0 && !rule.Weathers.Contains(snap.Weather) &&
+                    ImGui.Button($"Add the weather now ({GameInfo.WeatherName(snap.Weather)})"))
+                {
+                    AddWeatherGroup(rule, GameInfo.WeatherName(snap.Weather));
+                    changed = true;
+                }
+                ImGui.SetNextItemWidth(-1);
+                ImGui.InputTextWithHint("##filter", "Search...", ref listFilter, 64);
+                ImGui.BeginChild("##list", new Vector2(0, 300));
+                foreach (var (name, ids) in GameInfo.Weathers())
+                {
+                    if (listFilter.Length > 0 && !name.Contains(listFilter, StringComparison.CurrentCultureIgnoreCase)) continue;
+                    var on = ids.Any(rule.Weathers.Contains);
+                    if (ImGui.Checkbox(name, ref on))
+                    {
+                        rule.Weathers.RemoveAll(ids.Contains);
+                        if (on) rule.Weathers.AddRange(ids);
+                        changed = true;
+                    }
+                }
+                ImGui.EndChild();
+                break;
+
+            case ConditionKind.Job:
+                if (snap != null && !rule.Jobs.Contains(snap.Job) && ImGui.Button($"Add my job ({GameInfo.JobName(snap.Job)})"))
+                {
+                    rule.Jobs.Add(snap.Job);
+                    changed = true;
+                }
+                var col = 0;
+                foreach (var (id, name, abbr) in GameInfo.Jobs())
+                {
+                    var c = col++ % 5;
+                    if (c != 0) ImGui.SameLine(c * 72);
+                    var on = rule.Jobs.Contains(id);
+                    if (ImGui.Checkbox($"{abbr}##{id}", ref on))
+                    {
+                        if (on) rule.Jobs.Add(id); else rule.Jobs.Remove(id);
+                        changed = true;
+                    }
+                    if (ImGui.IsItemHovered()) Tip(name);
+                }
+                break;
+
+            case ConditionKind.Home:
+                var own = rule.AnyOwnHome;
+                if (ImGui.Checkbox("Any of my own homes", ref own)) { rule.AnyOwnHome = own; changed = true; }
+                if (ImGui.IsItemHovered()) Tip("Your house, FC house, apartment, FC room or shared houses.");
+                var any = rule.AnyHouse;
+                if (ImGui.Checkbox("Inside any house", ref any)) { rule.AnyHouse = any; changed = true; }
+                if (Config.SavedHomes.Count > 0) ImGui.Separator();
+                foreach (var h in Config.SavedHomes)
+                    changed |= Toggle(h.Label.Length > 0 ? h.Label : GameInfo.HouseName((FFXIVClientStructs.FFXIV.Client.Game.HouseId)h.HouseId), rule.Homes, h.HouseId);
+                Note("Save other houses (a friend's place, a venue) on the Homes page.");
+                break;
+        }
+        if (changed) Config.Save();
+        ImGui.EndPopup();
+    }
+
+    private void AddWeatherGroup(Rule rule, string name)
+    {
+        var group = GameInfo.Weathers().FirstOrDefault(w => w.Name == name);
+        if (group.Ids == null) return;
+        foreach (var id in group.Ids)
+            if (!rule.Weathers.Contains(id)) rule.Weathers.Add(id);
+    }
+
+    private static bool Toggle<T>(string label, List<T> list, T value)
+    {
+        var on = list.Contains(value);
+        if (!ImGui.Checkbox($"{label}##{value}", ref on)) return false;
+        if (on) list.Add(value); else list.Remove(value);
+        return true;
+    }
+
+    private bool FilteredList(List<uint> picked, IEnumerable<(uint Id, string Name, string Group)> items)
+    {
+        var changed = false;
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##filter", "Search...", ref listFilter, 64);
+        ImGui.BeginChild("##list", new Vector2(0, 300));
+        var shown = 0;
+        foreach (var (id, name, group) in items.OrderByDescending(x => picked.Contains(x.Id)))
+        {
+            var on = picked.Contains(id);
+            if (!on && listFilter.Length > 0 &&
+                !name.Contains(listFilter, StringComparison.CurrentCultureIgnoreCase) &&
+                !group.Contains(listFilter, StringComparison.CurrentCultureIgnoreCase)) continue;
+            if (!on && ++shown > 200) continue;
+            if (ImGui.Checkbox($"{name}##{id}", ref on))
+            {
+                if (on) picked.Add(id); else picked.Remove(id);
+                changed = true;
+            }
+            if (group.Length > 0)
+            {
+                ImGui.SameLine();
+                Colored(Muted, group);
+            }
+        }
+        if (shown > 200) Note("Keep typing to narrow it down.");
+        ImGui.EndChild();
+        return changed;
+    }
+
+    // ---- Design picker -------------------------------------------------------------------------
+
+    private void DesignCombo(string id, Guid current, string savedName, float width, Action<Guid, string> set)
+    {
+        var found = plugin.Glamourer.Find(current);
+        var preview = current == Guid.Empty ? "(choose a design)"
+            : found != null ? found.Name
+            : savedName.Length > 0 ? $"{savedName} (missing)" : "(missing design)";
+        ImGui.SetNextItemWidth(width);
+        if (!ImGui.BeginCombo(id, preview, ImGuiComboFlags.HeightLarge)) return;
+        if (ImGui.IsWindowAppearing())
+        {
+            designFilter = string.Empty;
+            plugin.Glamourer.Designs(force: true);
+            ImGui.SetKeyboardFocusHere();
+        }
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##designFilter", "Search designs...", ref designFilter, 64);
+        var designs = plugin.Glamourer.Designs();
+        if (designs.Count == 0) Note(plugin.Glamourer.Available ? "No designs in Glamourer yet." : "Glamourer isn't running.");
+        foreach (var d in designs)
+        {
+            if (designFilter.Length > 0 && !d.Path.Contains(designFilter, StringComparison.CurrentCultureIgnoreCase)) continue;
+            if (ImGui.Selectable($"{d.Path}##{d.Id}", d.Id == current))
+            {
+                set(d.Id, d.Name);
+                Config.Save();
+            }
+        }
+        ImGui.EndCombo();
+    }
+
+    // ---- The change ----------------------------------------------------------------------------
+
+    private void DrawChange()
+    {
+        Title("The change");
+        Note("When a rule changes your outfit, your character shows it to everyone around.");
+        ImGui.Spacing();
+
+        Check("Show the change", Config.PlayChange, v => Config.PlayChange = v,
+            "Off: designs just swap with no emotes or chat line.");
+        if (!Config.PlayChange) ImGui.BeginDisabled();
+
+        ImGui.Spacing();
+        Heading("/twirl");
+        var twirl = GameInfo.TwirlEmote;
+        var knows = GameInfo.KnowsEmote(twirl);
+        Check("Twirl when you know it", Config.UseTwirl, v => Config.UseTwirl = v,
+            "Your character spins and the new outfit goes on half-way round.");
+        ImGui.SameLine();
+        if (twirl == 0) Colored(Warn, "(couldn't find /twirl in the game data)");
+        else if (knows) Colored(Good, "You know /twirl.");
+        else Colored(Muted, "Not learned yet: Ballroom Etiquette - Fashion Forward, sold in the Occult Crescent.");
+        Slider("Swap at##swap", Config.SwapAtSeconds, 0.5f, 8f, "%.1f s", v => Config.SwapAtSeconds = v,
+            "Seconds into the spin when the new outfit appears. 4 s is half a turn, facing away from where you started.");
+        Slider("Twirl length##len", Config.TwirlSeconds, 2f, 12f, "%.1f s", v => Config.TwirlSeconds = v,
+            "How long the spin lasts. /examineself starts after this if the game doesn't say the spin ended first.");
+
+        ImGui.Spacing();
+        Heading("Without /twirl");
+        Check("Post a line in chat", Config.PostChangeLine, v => Config.PostChangeLine = v,
+            "Sends \"/em <line>\" (people nearby see it), then the new outfit goes on.");
+        var line = Config.ChangeLine;
+        ImGui.SetNextItemWidth(320);
+        if (ImGui.InputText("##line", ref line, 200)) Config.ChangeLine = line;
+        if (ImGui.IsItemDeactivatedAfterEdit()) Config.Save();
+        ImGui.SameLine();
+        Colored(Muted, $"Thancred {ChangeDirector.Sanitize(Config.ChangeLine)}");
+
+        ImGui.Spacing();
+        Heading("Afterwards");
+        Check("Look yourself over with /examineself", Config.PlayExamineSelf, v => Config.PlayExamineSelf = v,
+            "Plays after the twirl or the chat line, unless you've started moving.");
+
+        ImGui.Spacing();
+        Heading("Timing");
+        Slider("Wait between shown changes##cool", Config.CooldownSeconds, 0f, 120f, "%.0f s", v => Config.CooldownSeconds = v,
+            "If another change comes sooner than this, it swaps quietly so you're not spinning all the time.");
+        Slider("Hold before changing##settle", Config.SettleSeconds, 0f, 10f, "%.1f s", v => Config.SettleSeconds = v,
+            "A new choice has to stay the same this long first. Stops flicker at weather changes or zone edges.");
+        Check("Change quietly right after a loading screen", Config.QuietAfterZoning, v => Config.QuietAfterZoning = v,
+            "Arriving somewhere new swaps straight away instead of twirling.");
+        if (!Config.PlayChange) ImGui.EndDisabled();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        Heading("Try it");
+        DesignCombo("##try", tryDesign, tryDesignName, 230, (id, name) => { tryDesign = id; tryDesignName = name; });
+        ImGui.SameLine();
+        var canTry = tryDesign != Guid.Empty && !plugin.Director.Running;
+        if (!canTry) ImGui.BeginDisabled();
+        if (ImGui.Button("Change into it now"))
+            plugin.Director.Request(Outfit.Wear(tryDesign, tryDesignName), quiet: false, "trying it out", tryingOut: true);
+        if (!canTry) ImGui.EndDisabled();
+        Note("Plays the full change once. Your rules take over again at their next change (or press the redo button at the top).");
+        if (plugin.Director.LastNote != null) Colored(Muted, plugin.Director.LastNote);
+    }
+
+    // ---- Homes ---------------------------------------------------------------------------------
+
+    private void DrawHomes()
+    {
+        Title("Homes");
+        Note("Your own homes are covered by \"Any of my own homes\". Save other places here (a friend's house, a venue, a second apartment) to use them in rules.");
+        ImGui.Spacing();
+
+        var here = GameInfo.CurrentHouse();
+        if (here is { } h)
+        {
+            var saved = Config.SavedHomes.FirstOrDefault(s => GameInfo.SameHome(s.HouseId, h));
+            ImGui.TextUnformatted($"You're in: {GameInfo.HouseName(h)}{(GameInfo.IsOwnedByMe(h) ? " (yours)" : "")}");
+            if (saved == null && ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, "Save this place"))
+            {
+                Config.SavedHomes.Add(new SavedHome { HouseId = h.Id, Label = GameInfo.HouseName(h) });
+                Config.Save();
+            }
+            else if (saved != null) Colored(Good, $"Saved as \"{saved.Label}\".");
+        }
+        else Note("Go inside a house or apartment to save it.");
+
+        ImGui.Spacing();
+        SavedHome? remove = null;
+        foreach (var s in Config.SavedHomes)
+        {
+            ImGui.PushID(s.HouseId.ToString());
+            var label = s.Label;
+            ImGui.SetNextItemWidth(260);
+            if (ImGui.InputText("##label", ref label, 64)) s.Label = label;
+            if (ImGui.IsItemDeactivatedAfterEdit()) Config.Save();
+            ImGui.SameLine();
+            Colored(Muted, GameInfo.HouseName((FFXIVClientStructs.FFXIV.Client.Game.HouseId)s.HouseId));
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButton("del", FontAwesomeIcon.Trash) && ImGui.GetIO().KeyCtrl) remove = s;
+            if (ImGui.IsItemHovered()) Tip("Hold Ctrl and click to forget this place. Rules using it stop matching it.");
+            ImGui.PopID();
+        }
+        if (remove != null)
+        {
+            Config.SavedHomes.Remove(remove);
+            foreach (var r in Config.Rules) r.Homes.Remove(remove.HouseId);
+            Config.Save();
+        }
+    }
+
+    // ---- Right now -----------------------------------------------------------------------------
+
+    private void DrawNow()
+    {
+        Title("Right now");
+        var e = plugin.Engine;
+        var s = e.Last;
+        if (s == null)
+        {
+            Note("Log in to see what the plugin sees.");
+            return;
+        }
+        Line("Place", GameInfo.PlaceName(s.Territory));
+        Line("Home", s.House is { } h ? GameInfo.HouseName(h) + (s.HouseIsMine ? " (yours)" : "") : "not inside a house");
+        Line("Weather", s.Weather == 0 ? "none" : GameInfo.WeatherName(s.Weather));
+        Line("Eorzea time", $"{s.EorzeaHour}:00 ({s.Time})");
+        Line("Job", GameInfo.JobName(s.Job));
+        Line("Doing", s.Activities.Count == 0 ? "nothing special" : string.Join(", ", s.Activities.Select(GameInfo.ActivityName)));
+        ImGui.Spacing();
+        Line("Winning rule", e.Winning != null ? $"#{Config.Rules.IndexOf(e.Winning) + 1}: {e.Winning.DesignName}" : "none");
+        Line("Wants", e.Wanted.ToString());
+        Line("Last put on", e.Current?.ToString() ?? "nothing yet");
+        Line("Change scene", plugin.Director.Status);
+        if (plugin.Director.LastNote != null) Line("Last change", plugin.Director.LastNote);
+        if (plugin.Glamourer.LastError != null) Colored(Warn, plugin.Glamourer.LastError);
+        ImGui.Spacing();
+        var twirl = GameInfo.TwirlEmote;
+        Line("/twirl", twirl == 0 ? "not found" : GameInfo.KnowsEmote(twirl) ? $"known (emote {twirl})" : $"not learned (emote {twirl})");
+        Line("Emote playing", GameInfo.CurrentEmote() is var cur and > 0 ? $"{GameInfo.EmoteName(cur)} ({cur})" : "none");
+        if (!Config.Enabled) Colored(Warn, "Rules are off (top of the window).");
+    }
+
+    // ---- Small helpers -------------------------------------------------------------------------
+
+    private void Check(string label, bool value, Action<bool> set, string tip)
+    {
+        if (ImGui.Checkbox(label, ref value))
+        {
+            set(value);
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered()) Tip(tip);
+    }
+
+    private void Slider(string label, float value, float min, float max, string format, Action<float> set, string tip)
+    {
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.SliderFloat(label, ref value, min, max, format)) set(value);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Config.Save();
+        if (ImGui.IsItemHovered()) Tip(tip + " Ctrl+click to type.");
+    }
+
+    private static void Title(string text)
+    {
+        ImGui.SetWindowFontScale(1.15f);
+        ImGui.TextWrapped(text);
+        ImGui.SetWindowFontScale(1f);
+    }
+
+    private static void Heading(string text) => Colored(Accent, text);
+
+    private static void Line(string label, string value)
+    {
+        ImGui.TextUnformatted(label + ":");
+        ImGui.SameLine(130);
+        ImGui.TextWrapped(value);
+    }
+
+    private static void Note(string text) => Colored(Muted, text);
+
+    private static void Tip(string text)
+    {
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+    }
+
+    private static void Colored(Vector4 color, string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, color);
+        ImGui.TextWrapped(text);
+        ImGui.PopStyleColor();
+    }
+}

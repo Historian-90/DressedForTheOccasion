@@ -1,0 +1,37 @@
+# Dressed for the Occasion
+
+A Dalamud plugin that changes your character's outfit on its own, using your Glamourer designs.
+
+Set rules like:
+
+- Wear **Swimsuit** when **swimming** or **diving**
+- Wear **Winter Coat** when the weather is **Snow** or **Blizzards**
+- Wear **Pajamas** at **any of my own homes** at **Night**
+
+Rules are checked from the top; the first one that fits wins.
+
+## The change
+
+When an outfit changes, your character shows it. They spin with `/twirl`, the new outfit goes on half-way round, and they finish by looking themselves over with `/examineself`. If you haven't learned `/twirl` yet (Ballroom Etiquette - Fashion Forward, from the Occult Crescent), a short `/em` line plays instead, for example *Thancred changes into something new.*
+
+Changes right after a loading screen, in combat, while mounted and so on happen quietly. You can turn the whole scene off, or make single rules change quietly.
+
+## Requirements
+
+- [Glamourer](https://github.com/Ottermandias/Glamourer)
+
+## Install
+
+Add this URL under Dalamud Settings > Experimental > Custom Plugin Repositories:
+
+```
+https://raw.githubusercontent.com/Historian-90/DressedForTheOccasion/main/repo.json
+```
+
+Then install **Dressed for the Occasion** from the plugin installer. Open it with `/occasion`.
+
+## Commands
+
+- `/occasion` opens the window
+- `/occasion on` / `/occasion off` turns the rules on or off
+- `/occasion recheck` puts on whatever the rules want right now

@@ -1,0 +1,112 @@
+using System;
+
+namespace DressedForTheOccasion;
+
+/// <summary>
+/// Every half second: which rule wins right now? When the answer changes and holds for a moment,
+/// hand the new outfit to the <see cref="ChangeDirector"/>.
+/// </summary>
+public sealed class RuleEngine
+{
+    private readonly Plugin plugin;
+    private DateTime nextCheck = DateTime.MinValue;
+
+    /// <summary>What we last put on (null = nothing yet this session/zone-in).</summary>
+    private Outfit? current;
+    private Outfit? candidate;
+    private DateTime candidateSince;
+    private DateTime arrivedAt = DateTime.MinValue;
+    private bool wasBusy;
+
+    public GameSnapshot? Last { get; private set; }
+    public Rule? Winning { get; private set; }
+    public Outfit Wanted { get; private set; } = Outfit.Nothing;
+    public Outfit? Current => current;
+
+    private Configuration Config => plugin.Configuration;
+
+    public RuleEngine(Plugin plugin) => this.plugin = plugin;
+
+    /// <summary>Forget what we put on, so the next check applies the winner again (quietly).</summary>
+    public void Reset()
+    {
+        current = null;
+        candidate = null;
+        nextCheck = DateTime.MinValue;
+    }
+
+    public void Tick()
+    {
+        var now = DateTime.UtcNow;
+        var me = Plugin.ObjectTable.LocalPlayer;
+        if (me == null)
+        {
+            Reset();
+            return;
+        }
+
+        if (GameInfo.Busy())
+        {
+            if (GameInfo.InLoadingScreen()) plugin.Director.Stop();
+            wasBusy = true;
+            return;
+        }
+        if (wasBusy)
+        {
+            wasBusy = false;
+            arrivedAt = now;
+        }
+
+        if (now < nextCheck) return;
+        nextCheck = now.AddSeconds(0.5);
+
+        var snap = GameInfo.Read();
+        Last = snap;
+        if (snap == null) return;
+
+        (Winning, Wanted) = Decide(snap);
+        if (!Config.Enabled) return;
+        if (Wanted.Kind == OutfitKind.LeaveAsIs)
+        {
+            // Nothing to wear: remember that, so coming back into a rule changes again.
+            current = Wanted;
+            candidate = null;
+            return;
+        }
+
+        if (!Same(candidate, Wanted))
+        {
+            candidate = Wanted;
+            candidateSince = now;
+        }
+        if (Same(current, Wanted)) return;
+        if ((now - candidateSince).TotalSeconds < Config.SettleSeconds) return;
+
+        var first = current == null;
+        var justArrived = (now - arrivedAt).TotalSeconds < 5;
+        var quiet = first || (Winning?.QuietChange ?? false) || (Config.QuietAfterZoning && justArrived);
+        var why = Winning != null ? "rule matched" : "no rule matched";
+        if (first) why = "first check";
+        else if (justArrived && Config.QuietAfterZoning) why = "just arrived";
+
+        current = Wanted;
+        plugin.Director.Request(Wanted, quiet, why);
+    }
+
+    private static bool Same(Outfit? a, Outfit b) => a is { } x && x.Kind == b.Kind && x.Design == b.Design;
+
+    public (Rule? Rule, Outfit Outfit) Decide(GameSnapshot snap)
+    {
+        foreach (var rule in Config.Rules)
+        {
+            if (!rule.Enabled || rule.DesignId == Guid.Empty) continue;
+            if (rule.Matches(snap)) return (rule, Outfit.Wear(rule.DesignId, rule.DesignName));
+        }
+        return (null, Config.Otherwise switch
+        {
+            OtherwiseMode.RevertToGlamourer => Outfit.Revert,
+            OtherwiseMode.WearDesign when Config.OtherwiseDesign != Guid.Empty => Outfit.Wear(Config.OtherwiseDesign, Config.OtherwiseDesignName),
+            _ => Outfit.Nothing,
+        });
+    }
+}
