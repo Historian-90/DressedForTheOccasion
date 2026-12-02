@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DressedForTheOccasion;
 
@@ -47,22 +48,13 @@ public enum ConditionKind
 }
 
 /// <summary>
-/// "Wear this design when ...". Every condition kind that has something picked must match (AND);
-/// inside one kind, any picked value is enough (OR). A rule with nothing picked always matches.
-/// Rules are checked top to bottom and the first match wins.
+/// A set of conditions ("chips"). Inside one kind any picked value is enough (OR).
+/// <see cref="MatchesAll"/>: every used kind must fit (the "when" row; nothing used = always).
+/// <see cref="MatchesAny"/>: any one used kind fitting is enough (the "except when" row).
 /// </summary>
 [Serializable]
-public class Rule
+public class ConditionSet
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>Glamourer design to wear. Empty = not chosen yet (rule is skipped).</summary>
-    public Guid DesignId { get; set; } = Guid.Empty;
-
-    /// <summary>Last known name of the design, shown if Glamourer is missing or the design was deleted.</summary>
-    public string DesignName { get; set; } = string.Empty;
-
     // Lists start empty on purpose: Newtonsoft appends saved items to pre-filled lists.
     public List<Activity> Activities { get; set; } = [];
     public List<uint> Places { get; set; } = [];          // TerritoryType rows
@@ -76,9 +68,6 @@ public class Rule
     public List<Guid> Areas { get; set; } = [];           // DrawnArea ids
     public List<uint> SubAreas { get; set; } = [];        // PlaceName rows
 
-    /// <summary>Skip the twirl/examine sequence for this rule and just swap.</summary>
-    public bool QuietChange { get; set; }
-
     public bool Uses(ConditionKind kind) => kind switch
     {
         ConditionKind.Activity => Activities.Count > 0,
@@ -91,6 +80,8 @@ public class Rule
         ConditionKind.SubArea => SubAreas.Count > 0,
         _ => false,
     };
+
+    public bool UsesAny() => Enum.GetValues<ConditionKind>().Any(Uses);
 
     public void Clear(ConditionKind kind)
     {
@@ -107,26 +98,70 @@ public class Rule
         }
     }
 
-    public bool Matches(GameSnapshot s, Configuration config)
+    /// <summary>Does this one kind fit right now? (Only meaningful when the kind is used.)</summary>
+    public bool KindFits(ConditionKind kind, GameSnapshot s, Configuration config) => kind switch
     {
-        if (Areas.Count > 0 && !Areas.Exists(id => s.InArea(id, config))) return false;
-        if (SubAreas.Count > 0 && !SubAreas.Contains(s.AreaPlace) && !SubAreas.Contains(s.SubAreaPlace)) return false;
-        if (Activities.Count > 0 && !Activities.Exists(s.Activities.Contains)) return false;
-        if (Places.Count > 0 && !Places.Contains(s.Territory)) return false;
-        if (Uses(ConditionKind.Home))
-        {
-            var home = s.House != null && (
-                AnyHouse ||
-                (AnyOwnHome && s.HouseIsMine) ||
-                (AnyFcHouse && s.HouseIsMyFc) ||
-                Homes.Exists(h => GameInfo.SameHome(h, s.House.Value)));
-            if (!home) return false;
-        }
-        if (Weathers.Count > 0 && !Weathers.Contains(s.Weather)) return false;
-        if (Times.Count > 0 && !Times.Contains(s.Time)) return false;
-        if (Jobs.Count > 0 && !Jobs.Contains(s.Job)) return false;
+        ConditionKind.Activity => Activities.Exists(s.Activities.Contains),
+        ConditionKind.Place => Places.Contains(s.Territory),
+        ConditionKind.Home => s.House != null && (
+            AnyHouse ||
+            (AnyOwnHome && s.HouseIsMine) ||
+            (AnyFcHouse && s.HouseIsMyFc) ||
+            Homes.Exists(h => GameInfo.SameHome(h, s.House.Value))),
+        ConditionKind.Weather => Weathers.Contains(s.Weather),
+        ConditionKind.Time => Times.Contains(s.Time),
+        ConditionKind.Job => Jobs.Contains(s.Job),
+        ConditionKind.Area => Areas.Exists(id => s.InArea(id, config)),
+        ConditionKind.SubArea => SubAreas.Contains(s.AreaPlace) || SubAreas.Contains(s.SubAreaPlace),
+        _ => false,
+    };
+
+    // Cheap kinds first so most checks end before the area test.
+    private static readonly ConditionKind[] CheckOrder =
+    [
+        ConditionKind.Activity, ConditionKind.Place, ConditionKind.Job, ConditionKind.Time,
+        ConditionKind.Weather, ConditionKind.Home, ConditionKind.SubArea, ConditionKind.Area,
+    ];
+
+    public bool MatchesAll(GameSnapshot s, Configuration config)
+    {
+        foreach (var kind in CheckOrder)
+            if (Uses(kind) && !KindFits(kind, s, config)) return false;
         return true;
     }
+
+    public bool MatchesAny(GameSnapshot s, Configuration config)
+    {
+        foreach (var kind in CheckOrder)
+            if (Uses(kind) && KindFits(kind, s, config)) return true;
+        return false;
+    }
+}
+
+/// <summary>
+/// "Wear this design when [conditions], except when [exceptions]". The "when" chips must all fit;
+/// if any "except when" chip fits, the rule is skipped. Rules are checked top to bottom; first match wins.
+/// </summary>
+[Serializable]
+public class Rule : ConditionSet
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Glamourer design to wear. Empty = not chosen yet (rule is skipped).</summary>
+    public Guid DesignId { get; set; } = Guid.Empty;
+
+    /// <summary>Last known name of the design, shown if Glamourer is missing or the design was deleted.</summary>
+    public string DesignName { get; set; } = string.Empty;
+
+    /// <summary>Skip the twirl/examine sequence for this rule and just swap.</summary>
+    public bool QuietChange { get; set; }
+
+    /// <summary>"Except when": if any of these fits, the rule doesn't apply.</summary>
+    public ConditionSet Except { get; set; } = new();
+
+    public bool Matches(GameSnapshot s, Configuration config) =>
+        MatchesAll(s, config) && !Except.MatchesAny(s, config);
 }
 
 /// <summary>A house the player registered so rules can name it.</summary>

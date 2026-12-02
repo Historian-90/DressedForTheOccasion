@@ -22,6 +22,9 @@ public sealed class MainWindow : Window
     private static readonly Vector4 Accent = new(0.55f, 0.42f, 0.85f, 1f);
     private static readonly Vector4 Chip = new(0.30f, 0.25f, 0.45f, 1f);
     private static readonly Vector4 ChipHover = new(0.40f, 0.33f, 0.60f, 1f);
+    private static readonly Vector4 ExceptChip = new(0.45f, 0.22f, 0.22f, 1f);
+    private static readonly Vector4 ExceptChipHover = new(0.60f, 0.30f, 0.30f, 1f);
+    private static readonly Vector4 ExceptText = new(1f, 0.6f, 0.55f, 1f);
     private const float RailWidth = 46f;
 
     private enum Page { Outfits, Change, QuickBar, Areas, Homes, Now }
@@ -33,8 +36,9 @@ public sealed class MainWindow : Window
     private string designFilter = string.Empty;
     private string listFilter = string.Empty;
     private string barFilter = string.Empty;
-    private (Guid Rule, ConditionKind Kind)? openEditor;   // asked for from "+ condition", opens next draw
-    private (Guid Rule, ConditionKind Kind)? editing;      // editor popup currently showing (chip kept visible)
+    // Keyed by rule, row ("except when" or not) and kind.
+    private (Guid Rule, bool Except, ConditionKind Kind)? openEditor;   // picked from "+ condition", opens next draw
+    private (Guid Rule, bool Except, ConditionKind Kind)? editing;      // editor showing (chip kept visible)
     private Guid tryDesign = Guid.Empty;
     private string tryDesignName = string.Empty;
 
@@ -146,8 +150,8 @@ public sealed class MainWindow : Window
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        if (plugin.Glamourer.Available) Colored(Good, "Glamourer connected");
-        else Colored(Warn, "Glamourer not found");
+        if (plugin.Glamourer.Available) ImGui.TextColored(Good, "Glamourer connected");
+        else ImGui.TextColored(Warn, "Glamourer not found");
     }
 
     // ---- Outfits -------------------------------------------------------------------------------
@@ -187,7 +191,7 @@ public sealed class MainWindow : Window
             });
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(Enum.GetValues<ConditionKind>().Any(rule.Uses) ? "when" : "always");
+            ImGui.TextUnformatted(rule.UsesAny() ? "when" : "always");
 
             // Buttons on the right.
             var right = ImGui.GetWindowContentRegionMax().X - 3 * (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
@@ -213,7 +217,7 @@ public sealed class MainWindow : Window
             if (rule.DesignId == Guid.Empty)
             {
                 ImGui.SameLine();
-                Colored(Warn, "Pick a design for this rule to work.");
+                ImGui.TextColored(Warn, "Pick a design for this rule to work.");
             }
             ImGui.EndGroup();
             // A rounded frame around the card; green while this rule is the one being worn.
@@ -286,57 +290,93 @@ public sealed class MainWindow : Window
 
     private void DrawChips(Rule rule)
     {
-        ImGui.Indent(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
-        // A condition picked from "+ condition": open its editor right away, in this same frame.
-        if (openEditor is { } oe && oe.Rule == rule.Id)
+        var indent = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
+        ImGui.Indent(indent);
+        DrawChipRow(rule, rule, except: false);
+        var exceptShown = rule.Except.UsesAny() ||
+                          editing is { } e && e.Rule == rule.Id && e.Except ||
+                          openEditor is { } o && o.Rule == rule.Id && o.Except;
+        if (exceptShown) DrawChipRow(rule, rule.Except, except: true);
+        ImGui.Unindent(indent);
+    }
+
+    /// <summary>One row of chips: the rule's "when" conditions, or its "except when" ones.</summary>
+    private void DrawChipRow(Rule rule, ConditionSet set, bool except)
+    {
+        ImGui.PushID(except ? "except" : "when");
+        // A condition picked from a "+" menu: open its editor right away, in this same frame.
+        if (openEditor is { } oe && oe.Rule == rule.Id && oe.Except == except)
         {
             ImGui.OpenPopup($"edit{oe.Kind}");
             editing = oe;
             openEditor = null;
         }
+
         var first = true;
+        if (except)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(ExceptText, "except when");
+            if (ImGui.IsItemHovered()) Tip("If any one of these fits, this rule is skipped (the next rule down gets a chance).");
+            first = false;
+        }
+
         foreach (var kind in Enum.GetValues<ConditionKind>())
         {
             // Keep a new, still-empty chip on screen while its editor is open.
-            if (!rule.Uses(kind) && editing != (rule.Id, kind)) continue;
-            var label = $"{KindLabel(kind)}: {Summary(rule, kind)}";
+            if (!set.Uses(kind) && editing != (rule.Id, except, kind)) continue;
+            var label = $"{KindLabel(kind)}: {Summary(set, kind)}";
             FlowSameLine(ref first, ImGui.CalcTextSize(label).X + ImGui.GetFrameHeight() * 1.6f);
-            ImGui.PushStyleColor(ImGuiCol.Button, Chip);
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ChipHover);
+            ImGui.PushStyleColor(ImGuiCol.Button, except ? ExceptChip : Chip);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, except ? ExceptChipHover : ChipHover);
             if (ImGui.SmallButton($"{label}##chip{kind}"))
             {
                 listFilter = string.Empty;
                 ImGui.OpenPopup($"edit{kind}");
-                editing = (rule.Id, kind);
+                editing = (rule.Id, except, kind);
             }
             ImGui.PopStyleColor(2);
+            // The editor opens right under its chip, wherever the mouse was.
+            var anchor = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 2);
             if (ImGui.IsItemHovered()) Tip("Click to change.");
             ImGui.SameLine(0, 2);
             if (ImGui.SmallButton($"x##clear{kind}"))
             {
-                rule.Clear(kind);
+                set.Clear(kind);
                 Config.Save();
             }
-            if (ImGui.IsItemHovered()) Tip($"Remove the {KindLabel(kind).ToLowerInvariant()} condition.");
-            DrawEditor(rule, kind);
+            if (ImGui.IsItemHovered()) Tip($"Remove the {KindLabel(kind).ToLowerInvariant()} {(except ? "exception" : "condition")}.");
+            DrawEditor(rule, set, except, kind, anchor);
         }
 
-        FlowSameLine(ref first, 120);
-        if (ImGui.SmallButton("+ condition")) ImGui.OpenPopup("addCondition");
-        if (ImGui.BeginPopup("addCondition"))
+        if (!except)
         {
-            foreach (var kind in Enum.GetValues<ConditionKind>())
-            {
-                if (rule.Uses(kind)) continue;
-                if (ImGui.Selectable(KindLabel(kind)))
-                {
-                    listFilter = string.Empty;
-                    openEditor = (rule.Id, kind);
-                }
-            }
-            ImGui.EndPopup();
+            FlowSameLine(ref first, 200);
+            if (ImGui.SmallButton("+ condition")) ImGui.OpenPopup("addCondition");
+            if (ImGui.IsItemHovered()) Tip("Add something that has to fit for this outfit.");
+            AddKindPopup("addCondition", rule, rule, except: false);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("+ except")) ImGui.OpenPopup("addExcept");
+            if (ImGui.IsItemHovered()) Tip("Add somewhere or something where this rule should NOT apply, like one area of a zone the rule otherwise covers.");
+            AddKindPopup("addExcept", rule, rule.Except, except: true);
         }
-        ImGui.Unindent(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+        ImGui.PopID();
+    }
+
+    private void AddKindPopup(string id, Rule rule, ConditionSet set, bool except)
+    {
+        if (!ImGui.BeginPopup(id)) return;
+        if (except) ImGui.TextColored(ExceptText, "Skip this rule when...");
+        foreach (var kind in Enum.GetValues<ConditionKind>())
+        {
+            if (set.Uses(kind)) continue;
+            if (ImGui.Selectable(KindLabel(kind)))
+            {
+                listFilter = string.Empty;
+                openEditor = (rule.Id, except, kind);
+            }
+        }
+        ImGui.EndPopup();
     }
 
     private static void FlowSameLine(ref bool first, float width)
@@ -376,7 +416,7 @@ public sealed class MainWindow : Window
         _ => kind.ToString(),
     };
 
-    private string Summary(Rule rule, ConditionKind kind)
+    private string Summary(ConditionSet rule, ConditionKind kind)
     {
         IEnumerable<string> names = kind switch
         {
@@ -395,7 +435,7 @@ public sealed class MainWindow : Window
         return list.Count <= 3 ? string.Join(", ", list) : $"{string.Join(", ", list.Take(2))} +{list.Count - 2} more";
     }
 
-    private IEnumerable<string> HomeNames(Rule rule)
+    private IEnumerable<string> HomeNames(ConditionSet rule)
     {
         if (rule.AnyOwnHome) yield return "any of mine";
         if (rule.AnyFcHouse) yield return "FC house";
@@ -406,15 +446,17 @@ public sealed class MainWindow : Window
 
     // ---- Condition editors ---------------------------------------------------------------------
 
-    private void DrawEditor(Rule rule, ConditionKind kind)
+    private void DrawEditor(Rule owner, ConditionSet rule, bool except, ConditionKind kind, Vector2 anchor)
     {
-        ImGui.SetNextWindowSizeConstraints(new Vector2(260, 0), new Vector2(420, 460));
+        ImGui.SetNextWindowPos(anchor, ImGuiCond.Appearing);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(260, 0), new Vector2(460, 460));
         if (!ImGui.BeginPopup($"edit{kind}"))
         {
             // Editor closed: an empty chip disappears again.
-            if (editing == (rule.Id, kind)) editing = null;
+            if (editing == (owner.Id, except, kind)) editing = null;
             return;
         }
+        if (except) ImGui.TextColored(ExceptText, $"Skip this rule when {KindLabel(kind).ToLowerInvariant()}:");
         var snap = plugin.Engine.Last;
         var changed = false;
         switch (kind)
@@ -497,7 +539,7 @@ public sealed class MainWindow : Window
                     if (!a.IsUsable)
                     {
                         ImGui.SameLine();
-                        Colored(Warn, "(not finished)");
+                        ImGui.TextColored(Warn, "(not finished)");
                     }
                 }
                 if (snap != null && ImGui.Button("Draw a new area here..."))
@@ -550,7 +592,7 @@ public sealed class MainWindow : Window
         ImGui.EndPopup();
     }
 
-    private void AddWeatherGroup(Rule rule, string name)
+    private void AddWeatherGroup(ConditionSet rule, string name)
     {
         var group = GameInfo.Weathers().FirstOrDefault(w => w.Name == name);
         if (group.Ids == null) return;
@@ -588,7 +630,7 @@ public sealed class MainWindow : Window
             if (group.Length > 0)
             {
                 ImGui.SameLine();
-                Colored(Muted, group);
+                ImGui.TextColored(Muted, group);
             }
         }
         if (shown > 200) Note("Keep typing to narrow it down.");
@@ -626,9 +668,9 @@ public sealed class MainWindow : Window
         Check("Twirl when you know it", Config.UseTwirl, v => Config.UseTwirl = v,
             "Your character spins and the new outfit goes on half-way round.");
         ImGui.SameLine();
-        if (twirl == 0) Colored(Warn, "(couldn't find /twirl in the game data)");
-        else if (knows) Colored(Good, "You know /twirl.");
-        else Colored(Muted, "Not learned yet: Ballroom Etiquette - Fashion Forward, sold in the Occult Crescent.");
+        if (twirl == 0) ImGui.TextColored(Warn, "(couldn't find /twirl in the game data)");
+        else if (knows) ImGui.TextColored(Good, "You know /twirl.");
+        else ImGui.TextColored(Muted, "Not learned yet: Ballroom Etiquette - Fashion Forward, sold in the Occult Crescent.");
         Slider("Swap at##swap", Config.SwapAtSeconds, 0.5f, 8f, "%.1f s", v => Config.SwapAtSeconds = v,
             "Seconds into the spin when the new outfit appears. 4 s is half a turn, facing away from where you started.");
         Slider("Twirl length##len", Config.TwirlSeconds, 2f, 12f, "%.1f s", v => Config.TwirlSeconds = v,
@@ -653,7 +695,7 @@ public sealed class MainWindow : Window
         if (ImGui.InputText("##line", ref line, 200)) Config.ChangeLine = line;
         if (ImGui.IsItemDeactivatedAfterEdit()) Config.Save();
         ImGui.SameLine();
-        Colored(Muted, $"Thancred {ChangeDirector.Sanitize(Config.ChangeLine)}");
+        ImGui.TextColored(Muted, $"Thancred {ChangeDirector.Sanitize(Config.ChangeLine)}");
         if (!Config.PostChangeLine) ImGui.EndDisabled();
 
         ImGui.Spacing();
@@ -774,7 +816,7 @@ public sealed class MainWindow : Window
         }
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        Colored(Muted, $"{designs.Count(d => Config.QuickBarDesigns.Contains(d.Id))} of {designs.Count} picked");
+        ImGui.TextColored(Muted, $"{designs.Count(d => Config.QuickBarDesigns.Contains(d.Id))} of {designs.Count} picked");
 
         ImGui.BeginChild("##barDesigns", new Vector2(0, 0));
         foreach (var group in shown.GroupBy(d => Folder(d.Path)))
@@ -856,7 +898,7 @@ public sealed class MainWindow : Window
         {
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            Colored(Muted, canDraw ? $"on the map of {MapGeometry.For(snap.MapId)!.Value.Name}" : "This place has no map to draw on.");
+            ImGui.TextColored(Muted, canDraw ? $"on the map of {MapGeometry.For(snap.MapId)!.Value.Name}" : "This place has no map to draw on.");
         }
 
         ImGui.Spacing();
@@ -873,29 +915,33 @@ public sealed class MainWindow : Window
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(a.Name);
             ImGui.SameLine();
-            Colored(Muted, $"{GameInfo.PlaceName(a.Territory)}, {a.Points.Count} corners");
+            ImGui.TextColored(Muted, $"{GameInfo.PlaceName(a.Territory)}, {a.Points.Count} corners");
             if (snap != null && snap.Territory == a.Territory && a.Contains(snap.Position))
             {
                 ImGui.SameLine();
-                Colored(Good, "you're inside");
+                ImGui.TextColored(Good, "you're inside");
             }
             else if (!a.IsUsable)
             {
                 ImGui.SameLine();
-                Colored(Warn, "needs at least 3 corners");
+                ImGui.TextColored(Warn, "needs at least 3 corners");
             }
-            var users = Config.Rules.Count(r => r.Areas.Contains(a.Id));
+            var users = Config.Rules.Count(r => r.Areas.Contains(a.Id) || r.Except.Areas.Contains(a.Id));
             if (users > 0)
             {
                 ImGui.SameLine();
-                Colored(Muted, $"(used by {users} rule{(users == 1 ? "" : "s")})");
+                ImGui.TextColored(Muted, $"(used by {users} rule{(users == 1 ? "" : "s")})");
             }
             ImGui.PopID();
         }
         if (remove != null)
         {
             Config.Areas.Remove(remove);
-            foreach (var r in Config.Rules) r.Areas.Remove(remove.Id);
+            foreach (var r in Config.Rules)
+            {
+                r.Areas.Remove(remove.Id);
+                r.Except.Areas.Remove(remove.Id);
+            }
             Config.Save();
         }
     }
@@ -932,7 +978,7 @@ public sealed class MainWindow : Window
             if (ImGui.InputText("##label", ref label, 64)) s.Label = label;
             if (ImGui.IsItemDeactivatedAfterEdit()) Config.Save();
             ImGui.SameLine();
-            Colored(Muted, GameInfo.HouseName((FFXIVClientStructs.FFXIV.Client.Game.HouseId)s.HouseId));
+            ImGui.TextColored(Muted, GameInfo.HouseName((FFXIVClientStructs.FFXIV.Client.Game.HouseId)s.HouseId));
             ImGui.SameLine();
             if (ImGuiComponents.IconButton("del", FontAwesomeIcon.Trash) && ImGui.GetIO().KeyCtrl) remove = s;
             if (ImGui.IsItemHovered()) Tip("Hold Ctrl and click to forget this place. Rules using it stop matching it.");
@@ -941,7 +987,11 @@ public sealed class MainWindow : Window
         if (remove != null)
         {
             Config.SavedHomes.Remove(remove);
-            foreach (var r in Config.Rules) r.Homes.Remove(remove.HouseId);
+            foreach (var r in Config.Rules)
+            {
+                r.Homes.Remove(remove.HouseId);
+                r.Except.Homes.Remove(remove.HouseId);
+            }
             Config.Save();
         }
     }

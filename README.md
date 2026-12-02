@@ -10,6 +10,8 @@ Set rules like:
 
 - Wear **Swimsuit** when in the area **Costa del Sol beach** (drawn on the map, so the jungle doesn't count)
 
+- Wear **Summer Outfit** when in **Eastern La Noscea**, except when in the area **Costa del Sol beach**
+
 Rules are checked from the top; the first one that fits wins.
 
 ## The change

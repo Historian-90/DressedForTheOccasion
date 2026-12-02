@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+- New "+ except" button on each rule: add conditions where the rule should NOT apply. They show on their own "except when" row in red, and if any one of them fits, the rule is skipped. Handy for "everywhere in this zone except this area".
+- Condition pickers now open right under their chip instead of wherever the mouse was.
+- Fixed big gaps in the condition lists: long place names no longer squash the region names next to them into a narrow column. Same fix for other notes that sit beside text.
+
 ## 0.1.7
 - New Areas page: draw part of a zone on its map, like just the beach and docks of Costa del Sol, and use it in rules with the new "In area" condition. Click to add corners, drag to move them, right-click to remove one, mouse wheel to zoom, right-drag to move the map. Your character shows as a live dot, and the map coordinates under the mouse match the game's map.
 - New "In sub-area" condition: the game's own named places inside a zone (the ones at the top of the map, like Bloodshore or Costa del Sol). Go there and add it with one button.
