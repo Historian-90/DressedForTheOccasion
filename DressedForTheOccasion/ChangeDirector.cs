@@ -25,11 +25,11 @@ public enum OutfitKind { LeaveAsIs, Revert, Design }
 /// <summary>
 /// Puts an outfit on, either straight away or as a little scene:
 /// /twirl (new outfit goes on half-way round) then /examineself; or, without /twirl,
-/// an /em line, the swap, then /examineself.
+/// /me (point to yourself), the swap, then /examineself. An optional /em line can go first.
 /// </summary>
 public sealed unsafe class ChangeDirector
 {
-    private enum Phase { Idle, TwirlStarting, Twirling, WaitingToExamine }
+    private enum Phase { Idle, EmoteStarting, EmotePlaying, WaitingToExamine }
 
     private readonly Plugin plugin;
     private Phase phase = Phase.Idle;
@@ -38,6 +38,12 @@ public sealed unsafe class ChangeDirector
     private Outfit target;
     private bool swapped;
     private DateTime lastShown = DateTime.MinValue;
+
+    // The emote carrying the change (/twirl, or /me when /twirl isn't known).
+    private ushort sceneEmote;
+    private string sceneName = string.Empty;
+    private float sceneSwapAt;
+    private float sceneLength;
 
     public string Status { get; private set; } = "Waiting";
     public string? LastNote { get; private set; }
@@ -53,10 +59,10 @@ public sealed unsafe class ChangeDirector
         if (outfit.Kind == OutfitKind.LeaveAsIs) return;
 
         // Mid-scene and the outfit hasn't gone on yet: just put the newest choice on at the swap point.
-        if (phase is Phase.TwirlStarting or Phase.Twirling && !swapped)
+        if (phase is Phase.EmoteStarting or Phase.EmotePlaying && !swapped)
         {
             target = outfit;
-            Note($"Changed my mind mid-twirl: {outfit} ({why})");
+            Note($"Changed my mind mid-{sceneName}: {outfit} ({why})");
             return;
         }
 
@@ -80,20 +86,38 @@ public sealed unsafe class ChangeDirector
         target = outfit;
         swapped = false;
 
+        if (Config.PostChangeLine) SendEm(Config.ChangeLine);
+
         var twirl = GameInfo.TwirlEmote;
-        if (Config.UseTwirl && GameInfo.KnowsEmote(twirl) && CanEmote(twirl) && PlayEmote(twirl))
+        if (Config.UseTwirl && GameInfo.KnowsEmote(twirl) && StartScene(twirl, "/twirl", Config.SwapAtSeconds, Config.TwirlSeconds))
         {
-            Begin(Phase.TwirlStarting, "Starting /twirl");
             Note($"{outfit}: twirling ({why})");
             return;
         }
 
-        // No /twirl: a line in chat, the swap, then look yourself over.
-        if (Config.PostChangeLine) SendEm(Config.ChangeLine);
+        var me = GameInfo.MeEmote;
+        if (Config.UseMe && StartScene(me, "/me", Config.MeSwapAtSeconds, Config.MeSeconds))
+        {
+            Note($"{outfit}: /me ({why})");
+            return;
+        }
+
+        // Neither emote: swap, then look yourself over.
         PutOn(outfit);
         examineAt = now.AddSeconds(0.8);
         Begin(Phase.WaitingToExamine, "About to /examineself");
-        Note($"{outfit}: {(Config.PostChangeLine ? "/em line" : "swapped")} then /examineself ({why})");
+        Note($"{outfit}: swapped, then /examineself ({why})");
+    }
+
+    private bool StartScene(ushort emote, string name, float swapAt, float length)
+    {
+        if (!CanEmote(emote) || !PlayEmote(emote)) return false;
+        sceneEmote = emote;
+        sceneName = name;
+        sceneSwapAt = swapAt;
+        sceneLength = Math.Max(length, swapAt);
+        Begin(Phase.EmoteStarting, $"Starting {name}");
+        return true;
     }
 
     public void Tick()
@@ -102,34 +126,34 @@ public sealed unsafe class ChangeDirector
         var elapsed = (now - phaseStart).TotalSeconds;
         switch (phase)
         {
-            case Phase.TwirlStarting:
-                if (GameInfo.CurrentEmote() == GameInfo.TwirlEmote)
+            case Phase.EmoteStarting:
+                if (GameInfo.CurrentEmote() == sceneEmote)
                 {
-                    Begin(Phase.Twirling, "Twirling");
+                    Begin(Phase.EmotePlaying, $"Playing {sceneName}");
                 }
                 else if (elapsed > 1.5)
                 {
                     // The game never started it (or cancelled it straight away): don't keep them waiting.
                     PutOn(target);
-                    Note($"{target}: /twirl didn't start, swapped straight away");
+                    Note($"{target}: {sceneName} didn't start, swapped straight away");
                     Stop();
                 }
                 break;
 
-            case Phase.Twirling:
-                if (!swapped && elapsed >= Config.SwapAtSeconds)
+            case Phase.EmotePlaying:
+                if (!swapped && elapsed >= sceneSwapAt)
                 {
                     PutOn(target);
-                    Status = "Twirling (new outfit on)";
+                    Status = $"Playing {sceneName} (new outfit on)";
                 }
-                var stillTwirling = GameInfo.CurrentEmote() == GameInfo.TwirlEmote;
-                if (!stillTwirling && elapsed > 0.3)
+                var stillPlaying = GameInfo.CurrentEmote() == sceneEmote;
+                if (!stillPlaying && elapsed > 0.3)
                 {
                     if (!swapped)
                     {
                         // Interrupted (moved, got attacked...): put the outfit on now and skip the rest.
                         PutOn(target);
-                        Note($"{target}: /twirl was interrupted, swapped straight away");
+                        Note($"{target}: {sceneName} was interrupted, swapped straight away");
                         Stop();
                     }
                     else
@@ -138,7 +162,7 @@ public sealed unsafe class ChangeDirector
                         Begin(Phase.WaitingToExamine, "About to /examineself");
                     }
                 }
-                else if (elapsed >= Config.TwirlSeconds)
+                else if (elapsed >= sceneLength)
                 {
                     if (!swapped) PutOn(target);
                     examineAt = now.AddSeconds(0.2);

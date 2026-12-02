@@ -32,6 +32,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Configuration.Migrate();
         Glamourer = new GlamourerBridge();
         Director = new ChangeDirector(this);
         Engine = new RuleEngine(this);

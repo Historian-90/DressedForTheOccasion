@@ -165,11 +165,12 @@ public static unsafe class GameInfo
 
     // ---- Emotes ------------------------------------------------------------------------------
 
-    private static ushort? twirl, examine;
+    private static ushort? twirl, examine, pointMe;
 
     /// <summary>Emote rows found by their English command, so other client languages work too.</summary>
     public static ushort TwirlEmote => twirl ??= FindEmote("/twirl");
     public static ushort ExamineSelfEmote => examine ??= FindEmote("/examineself");
+    public static ushort MeEmote => pointMe ??= FindEmote("/me");
 
     private static ushort FindEmote(string command)
     {

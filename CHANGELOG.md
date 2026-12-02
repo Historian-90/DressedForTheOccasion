@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+- Without /twirl, your character now points to themselves with /me and the new outfit goes on during it, then /examineself plays.
+- The /em chat line is now an optional extra (off by default) that can go with either emote. Turn it on under The change > Chat line.
+
 ## 0.1.0
 - First version.
 - Rules: "Wear [design] when [conditions]". Conditions: what you're doing (swimming, diving, mounted, flying, combat, weapon drawn, crafting, gathering, fishing, duties, playing an instrument), place, home, weather, Eorzea time of day and job. Rules are checked top to bottom; the first one that fits wins.

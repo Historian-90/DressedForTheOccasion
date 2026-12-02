@@ -53,7 +53,7 @@ public sealed class MainWindow : Window
 
         ImGui.BeginChild("##rail", new Vector2(RailWidth, 0));
         RailButton(Page.Outfits, FontAwesomeIcon.Tshirt, "Outfits\nWhich Glamourer design to wear, and when.");
-        RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl, the /em line, /examineself.");
+        RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl or /me, an optional /em line, /examineself.");
         RailButton(Page.Homes, FontAwesomeIcon.Home, "Homes\nHouses and apartments your rules can name.");
         RailButton(Page.Now, FontAwesomeIcon.Eye, "Right now\nWhat the plugin sees, and which rule is winning.");
         ImGui.EndChild();
@@ -114,7 +114,7 @@ public sealed class MainWindow : Window
             Config.PlayChange = scene;
             Config.Save();
         }
-        if (ImGui.IsItemHovered()) Tip("Your character twirls (or posts a line) and looks themselves over when an outfit changes. Untick to just swap.");
+        if (ImGui.IsItemHovered()) Tip("Your character twirls (or points to themselves with /me) and looks themselves over when an outfit changes. Untick to just swap.");
 
         ImGui.SameLine();
         if (ImGuiComponents.IconButton("recheck", FontAwesomeIcon.Redo)) plugin.Engine.Reset();
@@ -185,7 +185,7 @@ public sealed class MainWindow : Window
                 rule.QuietChange = quiet;
                 Config.Save();
             }
-            if (ImGui.IsItemHovered()) Tip("For this rule, swap without the twirl or /em line (handy for combat or mount outfits).");
+            if (ImGui.IsItemHovered()) Tip("For this rule, swap without any emotes or chat line (handy for combat or mount outfits).");
             if (rule.DesignId == Guid.Empty)
             {
                 ImGui.SameLine();
@@ -550,24 +550,35 @@ public sealed class MainWindow : Window
 
         ImGui.Spacing();
         Heading("Without /twirl");
-        Check("Post a line in chat", Config.PostChangeLine, v => Config.PostChangeLine = v,
-            "Sends \"/em <line>\" (people nearby see it), then the new outfit goes on.");
+        Check("Point to yourself with /me", Config.UseMe, v => Config.UseMe = v,
+            "When /twirl isn't learned (or is turned off), /me plays instead and the new outfit goes on during it. Off: the outfit just swaps before /examineself.");
+        Slider("Swap at##meswap", Config.MeSwapAtSeconds, 0.2f, 4f, "%.1f s", v => Config.MeSwapAtSeconds = v,
+            "Seconds into /me when the new outfit appears.");
+        Slider("/me length##melen", Config.MeSeconds, 1f, 6f, "%.1f s", v => Config.MeSeconds = v,
+            "How long /me lasts. /examineself starts after this if the game doesn't say it ended first.");
+
+        ImGui.Spacing();
+        Heading("Chat line (optional)");
+        Check("Also post a line in chat", Config.PostChangeLine, v => Config.PostChangeLine = v,
+            "Sends \"/em <line>\" as the change starts, with either emote. People nearby see it.");
+        if (!Config.PostChangeLine) ImGui.BeginDisabled();
         var line = Config.ChangeLine;
         ImGui.SetNextItemWidth(320);
         if (ImGui.InputText("##line", ref line, 200)) Config.ChangeLine = line;
         if (ImGui.IsItemDeactivatedAfterEdit()) Config.Save();
         ImGui.SameLine();
         Colored(Muted, $"Thancred {ChangeDirector.Sanitize(Config.ChangeLine)}");
+        if (!Config.PostChangeLine) ImGui.EndDisabled();
 
         ImGui.Spacing();
         Heading("Afterwards");
         Check("Look yourself over with /examineself", Config.PlayExamineSelf, v => Config.PlayExamineSelf = v,
-            "Plays after the twirl or the chat line, unless you've started moving.");
+            "Plays after /twirl or /me, unless you've started moving.");
 
         ImGui.Spacing();
         Heading("Timing");
         Slider("Wait between shown changes##cool", Config.CooldownSeconds, 0f, 120f, "%.0f s", v => Config.CooldownSeconds = v,
-            "If another change comes sooner than this, it swaps quietly so you're not spinning all the time.");
+            "If another change comes sooner than this, it swaps quietly so you're not emoting all the time.");
         Slider("Hold before changing##settle", Config.SettleSeconds, 0f, 10f, "%.1f s", v => Config.SettleSeconds = v,
             "A new choice has to stay the same this long first. Stops flicker at weather changes or zone edges.");
         Check("Change quietly right after a loading screen", Config.QuietAfterZoning, v => Config.QuietAfterZoning = v,
@@ -662,6 +673,8 @@ public sealed class MainWindow : Window
         ImGui.Spacing();
         var twirl = GameInfo.TwirlEmote;
         Line("/twirl", twirl == 0 ? "not found" : GameInfo.KnowsEmote(twirl) ? $"known (emote {twirl})" : $"not learned (emote {twirl})");
+        var me = GameInfo.MeEmote;
+        Line("/me", me == 0 ? "not found" : $"emote {me}");
         Line("Emote playing", GameInfo.CurrentEmote() is var cur and > 0 ? $"{GameInfo.EmoteName(cur)} ({cur})" : "none");
         if (!Config.Enabled) Colored(Warn, "Rules are off (top of the window).");
     }

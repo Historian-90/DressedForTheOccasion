@@ -7,7 +7,7 @@ namespace DressedForTheOccasion;
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     /// <summary>When false, no rule is checked and nothing changes.</summary>
     public bool Enabled { get; set; } = true;
@@ -37,11 +37,20 @@ public class Configuration : IPluginConfiguration
     /// <summary>Finish with /examineself.</summary>
     public bool PlayExamineSelf { get; set; } = true;
 
-    /// <summary>Text after the character's name when /twirl isn't known: "/em &lt;this&gt;".</summary>
-    public string ChangeLine { get; set; } = "changes into something new.";
+    /// <summary>Without /twirl, point to yourself with /me and swap during it.</summary>
+    public bool UseMe { get; set; } = true;
 
-    /// <summary>Post the /em line when /twirl isn't available. Off = swap quietly, then /examineself.</summary>
-    public bool PostChangeLine { get; set; } = true;
+    /// <summary>Seconds into /me when the new design goes on.</summary>
+    public float MeSwapAtSeconds { get; set; } = 1.0f;
+
+    /// <summary>Length of /me; /examineself starts after this if the game doesn't report the end first.</summary>
+    public float MeSeconds { get; set; } = 3.0f;
+
+    /// <summary>Also post "/em &lt;ChangeLine&gt;" when a change starts (with either emote).</summary>
+    public bool PostChangeLine { get; set; } = false;
+
+    /// <summary>Text after the character's name: "/em &lt;this&gt;".</summary>
+    public string ChangeLine { get; set; } = "changes into something new.";
 
     /// <summary>Within this many seconds of the last shown change, the next one swaps quietly.</summary>
     public float CooldownSeconds { get; set; } = 20f;
@@ -53,4 +62,15 @@ public class Configuration : IPluginConfiguration
     public bool QuietAfterZoning { get; set; } = true;
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+
+    public void Migrate()
+    {
+        if (Version < 2)
+        {
+            // 0.1.0 posted the /em line by default; it's an optional extra now that /me is the fallback.
+            PostChangeLine = false;
+            Version = 2;
+            Save();
+        }
+    }
 }

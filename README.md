@@ -12,7 +12,9 @@ Rules are checked from the top; the first one that fits wins.
 
 ## The change
 
-When an outfit changes, your character shows it. They spin with `/twirl`, the new outfit goes on half-way round, and they finish by looking themselves over with `/examineself`. If you haven't learned `/twirl` yet (Ballroom Etiquette - Fashion Forward, from the Occult Crescent), a short `/em` line plays instead, for example *Thancred changes into something new.*
+When an outfit changes, your character shows it. They spin with `/twirl`, the new outfit goes on half-way round, and they finish by looking themselves over with `/examineself`. If you haven't learned `/twirl` yet (Ballroom Etiquette - Fashion Forward, from the Occult Crescent), they point to themselves with `/me` instead and the new outfit goes on during it.
+
+Optionally, a short `/em` line can be posted as the change starts, for example *Thancred changes into something new.*
 
 Changes right after a loading screen, in combat, while mounted and so on happen quietly. You can turn the whole scene off, or make single rules change quietly.
 
