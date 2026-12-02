@@ -24,7 +24,7 @@ public sealed class MainWindow : Window
     private static readonly Vector4 ChipHover = new(0.40f, 0.33f, 0.60f, 1f);
     private const float RailWidth = 46f;
 
-    private enum Page { Outfits, Change, QuickBar, Homes, Now }
+    private enum Page { Outfits, Change, QuickBar, Areas, Homes, Now }
 
     private readonly Plugin plugin;
     private Page page = Page.Outfits;
@@ -57,6 +57,7 @@ public sealed class MainWindow : Window
         RailButton(Page.Outfits, FontAwesomeIcon.Tshirt, "Outfits\nWhich Glamourer design to wear, and when.");
         RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl or /me, an optional /em line, /examineself.");
         RailButton(Page.QuickBar, FontAwesomeIcon.Bolt, "Quick bar\nChoose which designs the quick bar offers.");
+        RailButton(Page.Areas, FontAwesomeIcon.DrawPolygon, "Areas\nDraw parts of a zone on its map (just the beach, not the jungle) for rules to use.");
         RailButton(Page.Homes, FontAwesomeIcon.Home, "Homes\nHouses and apartments your rules can name.");
         RailButton(Page.Now, FontAwesomeIcon.Eye, "Right now\nWhat the plugin sees, and which rule is winning.");
         ImGui.EndChild();
@@ -70,6 +71,7 @@ public sealed class MainWindow : Window
                 case Page.Outfits: DrawOutfits(); break;
                 case Page.Change: DrawChange(); break;
                 case Page.QuickBar: DrawQuickBarPage(); break;
+                case Page.Areas: DrawAreas(); break;
                 case Page.Homes: DrawHomes(); break;
                 case Page.Now: DrawNow(); break;
             }
@@ -369,6 +371,8 @@ public sealed class MainWindow : Window
         ConditionKind.Weather => "Weather",
         ConditionKind.Time => "Time",
         ConditionKind.Job => "Job",
+        ConditionKind.Area => "In area",
+        ConditionKind.SubArea => "In sub-area",
         _ => kind.ToString(),
     };
 
@@ -382,6 +386,8 @@ public sealed class MainWindow : Window
             ConditionKind.Weather => rule.Weathers.Select(GameInfo.WeatherName).Distinct(),
             ConditionKind.Time => rule.Times.Select(t => t.ToString()),
             ConditionKind.Job => rule.Jobs.Select(GameInfo.JobName),
+            ConditionKind.Area => rule.Areas.Select(id => Config.Areas.Find(a => a.Id == id)?.Name ?? "(deleted area)"),
+            ConditionKind.SubArea => rule.SubAreas.Select(GameInfo.PlaceNameText),
             _ => [],
         };
         var list = names.ToList();
@@ -481,6 +487,48 @@ public sealed class MainWindow : Window
                     }
                     if (ImGui.IsItemHovered()) Tip(name);
                 }
+                break;
+
+            case ConditionKind.Area:
+                if (Config.Areas.Count == 0) Note("No areas drawn yet.");
+                foreach (var a in Config.Areas)
+                {
+                    changed |= Toggle($"{a.Name}  ({GameInfo.PlaceName(a.Territory)})", rule.Areas, a.Id);
+                    if (!a.IsUsable)
+                    {
+                        ImGui.SameLine();
+                        Colored(Warn, "(not finished)");
+                    }
+                }
+                if (snap != null && ImGui.Button("Draw a new area here..."))
+                {
+                    var created = NewAreaHere(snap);
+                    if (created != null)
+                    {
+                        rule.Areas.Add(created.Id);
+                        changed = true;
+                        ImGui.CloseCurrentPopup();
+                    }
+                }
+                Note("Areas are drawn and edited on the Areas page.");
+                break;
+
+            case ConditionKind.SubArea:
+                if (snap != null)
+                {
+                    foreach (var here in new[] { snap.AreaPlace, snap.SubAreaPlace })
+                    {
+                        if (here == 0 || rule.SubAreas.Contains(here)) continue;
+                        if (ImGui.Button($"Add where I am: {GameInfo.PlaceNameText(here)}##add{here}"))
+                        {
+                            rule.SubAreas.Add(here);
+                            changed = true;
+                        }
+                    }
+                }
+                foreach (var id in rule.SubAreas.ToList())
+                    changed |= Toggle(GameInfo.PlaceNameText(id), rule.SubAreas, id);
+                Note("These are the game's own named places inside a zone, shown at the top of the map (Eastern La Noscea > Bloodshore > Costa del Sol). Go there and add it with the button.");
                 break;
 
             case ConditionKind.Home:
@@ -627,6 +675,8 @@ public sealed class MainWindow : Window
             "After a change finishes, changes within this time swap quietly so you're not emoting all the time. Off: every change plays.");
         Slider("Hold before changing##settle", Config.SettleSeconds, 0f, 10f, "%.1f s", v => Config.SettleSeconds = v,
             "A new choice has to stay the same this long first. Stops flicker at weather changes or zone edges.");
+        Slider("Check every##check", Config.CheckSeconds, 0.5f, 5f, "%.1f s", v => Config.CheckSeconds = v,
+            "How often the rules look at where you are and what you're doing. Higher = a little lighter on your PC, a little slower to react. Checks never write to the log.");
         Check("Change quietly right after a loading screen", Config.QuietAfterZoning, v => Config.QuietAfterZoning = v,
             "Arriving somewhere new swaps straight away instead of twirling.");
         if (!Config.PlayChange) ImGui.EndDisabled();
@@ -773,6 +823,83 @@ public sealed class MainWindow : Window
         return i < 0 ? string.Empty : path[..i];
     }
 
+    // ---- Areas ---------------------------------------------------------------------------------
+
+    private DrawnArea? NewAreaHere(GameSnapshot snap)
+    {
+        if (MapGeometry.For(snap.MapId) == null) return null;
+        var area = new DrawnArea
+        {
+            Name = $"{GameInfo.PlaceName(snap.Territory)} area {Config.Areas.Count(a => a.Territory == snap.Territory) + 1}",
+            Territory = snap.Territory,
+            MapId = snap.MapId,
+        };
+        Config.Areas.Add(area);
+        Config.Save();
+        plugin.AreaEditor.Edit(area);
+        return area;
+    }
+
+    private void DrawAreas()
+    {
+        Title("Areas");
+        Note("Draw part of a zone on its map, like just the beach and docks of Costa del Sol, then use it in a rule with \"In area\". Height is ignored: the shape covers everything above and below it.");
+        ImGui.Spacing();
+
+        var snap = plugin.Engine.Last;
+        var canDraw = snap != null && MapGeometry.For(snap.MapId) != null;
+        if (!canDraw) ImGui.BeginDisabled();
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, "Draw a new area here") && snap != null)
+            NewAreaHere(snap);
+        if (!canDraw) ImGui.EndDisabled();
+        if (snap != null)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            Colored(Muted, canDraw ? $"on the map of {MapGeometry.For(snap.MapId)!.Value.Name}" : "This place has no map to draw on.");
+        }
+
+        ImGui.Spacing();
+        DrawnArea? remove = null;
+        foreach (var a in Config.Areas.OrderBy(a => GameInfo.PlaceName(a.Territory)).ThenBy(a => a.Name))
+        {
+            ImGui.PushID(a.Id.ToString());
+            if (ImGuiComponents.IconButton("edit", FontAwesomeIcon.Pen)) plugin.AreaEditor.Edit(a);
+            if (ImGui.IsItemHovered()) Tip("Open the map and edit this area.");
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButton("del", FontAwesomeIcon.Trash) && ImGui.GetIO().KeyCtrl) remove = a;
+            if (ImGui.IsItemHovered()) Tip("Hold Ctrl and click to delete this area. Rules using it stop matching it.");
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(a.Name);
+            ImGui.SameLine();
+            Colored(Muted, $"{GameInfo.PlaceName(a.Territory)}, {a.Points.Count} corners");
+            if (snap != null && snap.Territory == a.Territory && a.Contains(snap.Position))
+            {
+                ImGui.SameLine();
+                Colored(Good, "you're inside");
+            }
+            else if (!a.IsUsable)
+            {
+                ImGui.SameLine();
+                Colored(Warn, "needs at least 3 corners");
+            }
+            var users = Config.Rules.Count(r => r.Areas.Contains(a.Id));
+            if (users > 0)
+            {
+                ImGui.SameLine();
+                Colored(Muted, $"(used by {users} rule{(users == 1 ? "" : "s")})");
+            }
+            ImGui.PopID();
+        }
+        if (remove != null)
+        {
+            Config.Areas.Remove(remove);
+            foreach (var r in Config.Rules) r.Areas.Remove(remove.Id);
+            Config.Save();
+        }
+    }
+
     // ---- Homes ---------------------------------------------------------------------------------
 
     private void DrawHomes()
@@ -832,6 +959,15 @@ public sealed class MainWindow : Window
             return;
         }
         Line("Place", GameInfo.PlaceName(s.Territory));
+        var placeParts = new[] { s.AreaPlace, s.SubAreaPlace }.Where(id => id != 0).Select(GameInfo.PlaceNameText).ToList();
+        if (placeParts.Count > 0) Line("Sub-area", string.Join(" > ", placeParts));
+        if (MapGeometry.For(s.MapId) is { } g)
+        {
+            var c = g.WorldToMapCoords(s.Position);
+            Line("Map position", $"X: {c.X:0.0}  Y: {c.Y:0.0}");
+        }
+        var insideAreas = Config.Areas.Where(a => a.Territory == s.Territory && a.Contains(s.Position)).Select(a => a.Name).ToList();
+        if (insideAreas.Count > 0) Line("Drawn areas", string.Join(", ", insideAreas));
         Line("Home", s.House is { } h ? GameInfo.HouseName(h) + (s.HouseIsMine ? " (yours)" : "") + (s.HouseIsMyFc ? " (your FC's house)" : "") : "not inside a house");
         Line("Weather", s.Weather == 0 ? "none" : GameInfo.WeatherName(s.Weather));
         Line("Eorzea time", $"{s.EorzeaHour}:00 ({s.Time})");

@@ -8,6 +8,8 @@ Set rules like:
 - Wear **Winter Coat** when the weather is **Snow** or **Blizzards**
 - Wear **Pajamas** at **any of my own homes** at **Night**
 
+- Wear **Swimsuit** when in the area **Costa del Sol beach** (drawn on the map, so the jungle doesn't count)
+
 Rules are checked from the top; the first one that fits wins.
 
 ## The change

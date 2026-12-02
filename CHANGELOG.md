@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+- New Areas page: draw part of a zone on its map, like just the beach and docks of Costa del Sol, and use it in rules with the new "In area" condition. Click to add corners, drag to move them, right-click to remove one, mouse wheel to zoom, right-drag to move the map. Your character shows as a live dot, and the map coordinates under the mouse match the game's map.
+- New "In sub-area" condition: the game's own named places inside a zone (the ones at the top of the map, like Bloodshore or Costa del Sol). Go there and add it with one button.
+- The rules now check once a second instead of twice (adjustable under The change > Timing). Area checks are only done for areas in your current zone and are skipped while you stand still. Nothing is written to the log while checking.
+- Right now shows your sub-area, map position and any drawn areas you're inside.
+
 ## 0.1.6
 - New Quick bar page (bolt icon): choose which designs the quick bar offers. Pick "Offer only the designs I pick", then tick designs one by one or whole Glamourer folders at once. Search, "Pick all shown" and "Unpick all shown" help with big lists.
 - "Add Glamourer's picks" ticks every design you've marked "show in quick design bar" in Glamourer, as a starting point.

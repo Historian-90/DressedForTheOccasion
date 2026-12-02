@@ -18,6 +18,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
+    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
 
     private const string Command = "/occasion";
 
@@ -29,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windows = new("DressedForTheOccasion");
     private readonly MainWindow mainWindow;
     private readonly QuickBar quickBar;
+    public AreaEditor AreaEditor { get; }
 
     public Plugin()
     {
@@ -42,6 +44,8 @@ public sealed class Plugin : IDalamudPlugin
         windows.AddWindow(mainWindow);
         quickBar = new QuickBar(this);
         windows.AddWindow(quickBar);
+        AreaEditor = new AreaEditor(this);
+        windows.AddWindow(AreaEditor);
 
         CommandManager.AddHandler(Command, new CommandInfo(OnCommand)
         {

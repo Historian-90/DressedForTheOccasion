@@ -42,6 +42,8 @@ public enum ConditionKind
     Weather,
     Time,
     Job,
+    Area,      // drawn on the map
+    SubArea,   // the game's own named areas inside a zone
 }
 
 /// <summary>
@@ -71,6 +73,8 @@ public class Rule
     public List<uint> Weathers { get; set; } = [];        // Weather rows
     public List<TimeOfDay> Times { get; set; } = [];
     public List<uint> Jobs { get; set; } = [];            // ClassJob rows
+    public List<Guid> Areas { get; set; } = [];           // DrawnArea ids
+    public List<uint> SubAreas { get; set; } = [];        // PlaceName rows
 
     /// <summary>Skip the twirl/examine sequence for this rule and just swap.</summary>
     public bool QuietChange { get; set; }
@@ -83,6 +87,8 @@ public class Rule
         ConditionKind.Weather => Weathers.Count > 0,
         ConditionKind.Time => Times.Count > 0,
         ConditionKind.Job => Jobs.Count > 0,
+        ConditionKind.Area => Areas.Count > 0,
+        ConditionKind.SubArea => SubAreas.Count > 0,
         _ => false,
     };
 
@@ -96,11 +102,15 @@ public class Rule
             case ConditionKind.Weather: Weathers.Clear(); break;
             case ConditionKind.Time: Times.Clear(); break;
             case ConditionKind.Job: Jobs.Clear(); break;
+            case ConditionKind.Area: Areas.Clear(); break;
+            case ConditionKind.SubArea: SubAreas.Clear(); break;
         }
     }
 
-    public bool Matches(GameSnapshot s)
+    public bool Matches(GameSnapshot s, Configuration config)
     {
+        if (Areas.Count > 0 && !Areas.Exists(id => s.InArea(id, config))) return false;
+        if (SubAreas.Count > 0 && !SubAreas.Contains(s.AreaPlace) && !SubAreas.Contains(s.SubAreaPlace)) return false;
         if (Activities.Count > 0 && !Activities.Exists(s.Activities.Contains)) return false;
         if (Places.Count > 0 && !Places.Contains(s.Territory)) return false;
         if (Uses(ConditionKind.Home))

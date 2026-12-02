@@ -59,7 +59,7 @@ public sealed class RuleEngine
         }
 
         if (now < nextCheck) return;
-        nextCheck = now.AddSeconds(0.5);
+        nextCheck = now.AddSeconds(Math.Clamp(Config.CheckSeconds, 0.5f, 5f));
 
         var snap = GameInfo.Read();
         Last = snap;
@@ -122,7 +122,7 @@ public sealed class RuleEngine
         foreach (var rule in Config.Rules)
         {
             if (!rule.Enabled || rule.DesignId == Guid.Empty) continue;
-            if (rule.Matches(snap)) return (rule, Outfit.Wear(rule.DesignId, rule.DesignName));
+            if (rule.Matches(snap, Config)) return (rule, Outfit.Wear(rule.DesignId, rule.DesignName));
         }
         if (Config.ManualDesign != Guid.Empty)
             return (null, Outfit.Wear(Config.ManualDesign, Config.ManualDesignName));

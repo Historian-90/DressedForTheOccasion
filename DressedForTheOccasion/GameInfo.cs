@@ -25,6 +25,28 @@ public sealed class GameSnapshot
     public int EorzeaHour { get; init; }
     public uint Job { get; init; }
     public bool Moving { get; init; }
+
+    public uint MapId { get; init; }
+    public System.Numerics.Vector2 Position { get; init; }   // world X, Z
+    public uint AreaPlace { get; init; }                     // e.g. Bloodshore
+    public uint SubAreaPlace { get; init; }                  // e.g. Costa del Sol
+
+    // Last answer per area. Reused until you move more than a step or the area is edited,
+    // so standing still costs nothing.
+    private static readonly Dictionary<Guid, (System.Numerics.Vector2 Pos, uint Territory, int Version, bool Hit)> AreaCache = [];
+
+    /// <summary>Inside a drawn area? Only areas in this zone are ever tested.</summary>
+    public bool InArea(Guid id, Configuration config)
+    {
+        var area = config.Areas.Find(a => a.Id == id);
+        if (area == null || area.Territory != Territory) return false;
+        if (AreaCache.TryGetValue(id, out var c) && c.Territory == Territory && c.Version == area.Version &&
+            System.Numerics.Vector2.DistanceSquared(c.Pos, Position) < 0.25f)
+            return c.Hit;
+        var hit = area.Contains(Position);
+        AreaCache[id] = (Position, Territory, area.Version, hit);
+        return hit;
+    }
 }
 
 /// <summary>Read-only game questions and the lists the pickers show. All polling, no hooks.</summary>
@@ -52,6 +74,10 @@ public static unsafe class GameInfo
             Time = hour switch { >= 6 and < 12 => TimeOfDay.Morning, >= 12 and < 18 => TimeOfDay.Afternoon, >= 18 and < 22 => TimeOfDay.Evening, _ => TimeOfDay.Night },
             Job = me.ClassJob.RowId,
             Moving = IsMoving(),
+            MapId = Plugin.ClientState.MapId,
+            Position = new System.Numerics.Vector2(me.Position.X, me.Position.Z),
+            AreaPlace = PlaceIds().Area,
+            SubAreaPlace = PlaceIds().Sub,
         };
 
         var mounted = c[ConditionFlag.Mounted];
@@ -110,6 +136,17 @@ public static unsafe class GameInfo
         var c = Plugin.Condition;
         return c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51];
     }
+
+    /// <summary>The game's named area and sub-area you're standing in (what the map header shows).</summary>
+    public static (uint Area, uint Sub) PlaceIds()
+    {
+        var ti = TerritoryInfo.Instance();
+        return ti == null ? (0, 0) : (ti->AreaPlaceNameId, ti->SubAreaPlaceNameId);
+    }
+
+    public static string PlaceNameText(uint id) =>
+        id != 0 && Plugin.DataManager.GetExcelSheet<PlaceName>().TryGetRow(id, out var p) && p.Name.ExtractText() is { Length: > 0 } n
+            ? n : $"place {id}";
 
     public static int EorzeaHour()
     {

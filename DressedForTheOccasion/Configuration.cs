@@ -23,6 +23,12 @@ public class Configuration : IPluginConfiguration
 
     public List<SavedHome> SavedHomes { get; set; } = [];
 
+    /// <summary>Shapes drawn on zone maps (Areas page).</summary>
+    public List<DrawnArea> Areas { get; set; } = [];
+
+    /// <summary>How often the rules look at the game. Checks are cheap and never write to the log.</summary>
+    public float CheckSeconds { get; set; } = 1.0f;
+
     // ---- The change itself ----
 
     /// <summary>Show the outfit change with emotes. Off = designs just swap.</summary>
