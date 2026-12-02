@@ -389,6 +389,7 @@ public sealed class MainWindow : Window
     private IEnumerable<string> HomeNames(Rule rule)
     {
         if (rule.AnyOwnHome) yield return "any of mine";
+        if (rule.AnyFcHouse) yield return "FC house";
         if (rule.AnyHouse) yield return "any house";
         foreach (var h in rule.Homes)
             yield return Config.SavedHomes.FirstOrDefault(s => s.HouseId == h)?.Label is { Length: > 0 } l ? l : "a saved home";
@@ -482,7 +483,10 @@ public sealed class MainWindow : Window
             case ConditionKind.Home:
                 var own = rule.AnyOwnHome;
                 if (ImGui.Checkbox("Any of my own homes", ref own)) { rule.AnyOwnHome = own; changed = true; }
-                if (ImGui.IsItemHovered()) Tip("Your house, FC house, apartment, FC room or shared houses.");
+                if (ImGui.IsItemHovered()) Tip("Your house, apartment, private chamber (your FC room) or shared houses. Not the rest of the FC house: that's shared with your whole FC, so pick it below if you want it.");
+                var fcHouse = rule.AnyFcHouse;
+                if (ImGui.Checkbox("My Free Company's house", ref fcHouse)) { rule.AnyFcHouse = fcHouse; changed = true; }
+                if (ImGui.IsItemHovered()) Tip("Anywhere in your FC's house: the main rooms, the workshop and any private chamber.");
                 var any = rule.AnyHouse;
                 if (ImGui.Checkbox("Inside any house", ref any)) { rule.AnyHouse = any; changed = true; }
                 if (Config.SavedHomes.Count > 0) ImGui.Separator();
@@ -646,7 +650,7 @@ public sealed class MainWindow : Window
     private void DrawHomes()
     {
         Title("Homes");
-        Note("Your own homes are covered by \"Any of my own homes\". Save other places here (a friend's house, a venue, a second apartment) to use them in rules.");
+        Note("Your own homes are covered by \"Any of my own homes\" and your FC's house by \"My Free Company's house\". Save other places here (a friend's house, a venue, a second apartment) to use them in rules.");
         ImGui.Spacing();
 
         var here = GameInfo.CurrentHouse();
@@ -700,7 +704,7 @@ public sealed class MainWindow : Window
             return;
         }
         Line("Place", GameInfo.PlaceName(s.Territory));
-        Line("Home", s.House is { } h ? GameInfo.HouseName(h) + (s.HouseIsMine ? " (yours)" : "") : "not inside a house");
+        Line("Home", s.House is { } h ? GameInfo.HouseName(h) + (s.HouseIsMine ? " (yours)" : "") + (s.HouseIsMyFc ? " (your FC's house)" : "") : "not inside a house");
         Line("Weather", s.Weather == 0 ? "none" : GameInfo.WeatherName(s.Weather));
         Line("Eorzea time", $"{s.EorzeaHour}:00 ({s.Time})");
         Line("Job", GameInfo.JobName(s.Job));

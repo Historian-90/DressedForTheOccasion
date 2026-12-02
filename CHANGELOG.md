@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+- "Any of my own homes" no longer includes your Free Company's house, since that's shared with your whole FC. It still covers your house, apartment, private chamber and shared houses.
+- New home choice "My Free Company's house" for rules that should fit anywhere in the FC house (main rooms, workshop and private chambers).
+- Private chambers now count as their own place, not the same as the house around them. Being in the FC house's main hall no longer counts as being in your room.
+
 ## 0.1.4
 - New "Pause in duties" setting at the top of the window, on by default: inside dungeons, trials, raids and other duties no rule changes your outfit, so running through a puddle mid-fight won't put you in swimwear. Your outfit is sorted out again when you leave. The "In a duty" condition only works with this turned off.
 

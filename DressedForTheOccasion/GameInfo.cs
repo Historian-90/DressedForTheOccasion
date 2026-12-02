@@ -19,6 +19,7 @@ public sealed class GameSnapshot
     public uint Territory { get; init; }
     public HouseId? House { get; init; }
     public bool HouseIsMine { get; init; }
+    public bool HouseIsMyFc { get; init; }
     public uint Weather { get; init; }
     public TimeOfDay Time { get; init; }
     public int EorzeaHour { get; init; }
@@ -45,6 +46,7 @@ public static unsafe class GameInfo
             Territory = Plugin.ClientState.TerritoryType,
             House = house,
             HouseIsMine = house is { } h && IsOwnedByMe(h),
+            HouseIsMyFc = house is { } fc && IsMyFcHouse(fc),
             Weather = CurrentWeather(),
             EorzeaHour = hour,
             Time = hour switch { >= 6 and < 12 => TimeOfDay.Morning, >= 12 and < 18 => TimeOfDay.Afternoon, >= 18 and < 22 => TimeOfDay.Evening, _ => TimeOfDay.Night },
@@ -161,33 +163,59 @@ public static unsafe class GameInfo
         if (a.WorldId != 0 && b.WorldId != 0 && a.WorldId != b.WorldId) return false;
         if (a.TerritoryTypeId != b.TerritoryTypeId || a.WardIndex != b.WardIndex || a.IsApartment != b.IsApartment)
             return false;
+        // Houses: same plot AND same room, so a private chamber isn't the same place as the house around it.
         return a.IsApartment
             ? a.ApartmentDivision == b.ApartmentDivision && a.RoomNumber == b.RoomNumber
-            : a.PlotIndex == b.PlotIndex;
+            : a.PlotIndex == b.PlotIndex && Room(a) == Room(b);
     }
 
+    /// <summary>Room inside a house: 0 for the house itself (the workshop counts as the house), else a chamber.</summary>
+    private static int Room(HouseId h) => h.IsWorkshop ? 0 : h.RoomNumber;
+
+    /// <summary>Anywhere in your Free Company's house: the house, its workshop, or any private chamber in it.</summary>
+    public static bool IsMyFcHouse(HouseId here)
+    {
+        var fc = HousingManager.GetOwnedHouseId(EstateType.FreeCompanyEstate, 0);
+        if (fc.Id == 0 || fc.Id == ulong.MaxValue || here.IsApartment) return false;
+        if (fc.WorldId != 0 && here.WorldId != 0 && fc.WorldId != here.WorldId) return false;
+        return fc.TerritoryTypeId == here.TerritoryTypeId && fc.WardIndex == here.WardIndex && fc.PlotIndex == here.PlotIndex;
+    }
+
+    /// <summary>
+    /// Places that are really yours: your house, apartment, private chamber and shared houses.
+    /// The FC house is left out on purpose (it's shared with the whole FC); rules can pick it separately.
+    /// </summary>
     public static bool IsOwnedByMe(HouseId here)
     {
         var owned = new[]
         {
             HousingManager.GetOwnedHouseId(EstateType.PersonalEstate, 0),
-            HousingManager.GetOwnedHouseId(EstateType.FreeCompanyEstate, 0),
-            HousingManager.GetOwnedHouseId(EstateType.PersonalChambers, 0),
             HousingManager.GetOwnedHouseId(EstateType.ApartmentRoom, 0),
             HousingManager.GetOwnedHouseId(EstateType.SharedEstate, 0),
             HousingManager.GetOwnedHouseId(EstateType.SharedEstate, 1),
         };
-        return owned.Any(o => o.Id != 0 && o.Id != ulong.MaxValue && SameHome(o, here));
+        if (owned.Any(o => Valid(o) && SameHome(o, here))) return true;
+
+        // Private chamber: must be inside a room of that house (never the FC house's main hall), and the
+        // right room if the game tells us which one.
+        var chamber = HousingManager.GetOwnedHouseId(EstateType.PersonalChambers, 0);
+        if (!Valid(chamber) || here.IsApartment || Room(here) == 0) return false;
+        if (chamber.WorldId != 0 && here.WorldId != 0 && chamber.WorldId != here.WorldId) return false;
+        return chamber.TerritoryTypeId == here.TerritoryTypeId && chamber.WardIndex == here.WardIndex &&
+               chamber.PlotIndex == here.PlotIndex && (Room(chamber) == 0 || Room(chamber) == Room(here));
     }
+
+    private static bool Valid(HouseId h) => h.Id != 0 && h.Id != ulong.MaxValue;
 
     public static string HouseName(HouseId id)
     {
         var district = Plugin.DataManager.GetExcelSheet<TerritoryType>().TryGetRow(id.TerritoryTypeId, out var t)
             ? t.PlaceName.ValueNullable?.Name.ExtractText() ?? "Housing"
             : "Housing";
-        return id.IsApartment
-            ? $"{district}, Ward {id.WardIndex + 1}{(id.ApartmentDivision == 1 ? " (Subdivision)" : "")}, Apartment {id.RoomNumber}"
-            : $"{district}, Ward {id.WardIndex + 1}, Plot {id.PlotIndex + 1}";
+        if (id.IsApartment)
+            return $"{district}, Ward {id.WardIndex + 1}{(id.ApartmentDivision == 1 ? " (Subdivision)" : "")}, Apartment {id.RoomNumber}";
+        var room = Room(id);
+        return $"{district}, Ward {id.WardIndex + 1}, Plot {id.PlotIndex + 1}{(room > 0 ? $", Room {room}" : "")}";
     }
 
     // ---- Emotes ------------------------------------------------------------------------------

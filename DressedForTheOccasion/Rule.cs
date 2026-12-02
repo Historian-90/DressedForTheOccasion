@@ -66,6 +66,7 @@ public class Rule
     public List<uint> Places { get; set; } = [];          // TerritoryType rows
     public List<ulong> Homes { get; set; } = [];          // registered HouseId values
     public bool AnyOwnHome { get; set; }
+    public bool AnyFcHouse { get; set; }
     public bool AnyHouse { get; set; }
     public List<uint> Weathers { get; set; } = [];        // Weather rows
     public List<TimeOfDay> Times { get; set; } = [];
@@ -78,7 +79,7 @@ public class Rule
     {
         ConditionKind.Activity => Activities.Count > 0,
         ConditionKind.Place => Places.Count > 0,
-        ConditionKind.Home => Homes.Count > 0 || AnyOwnHome || AnyHouse,
+        ConditionKind.Home => Homes.Count > 0 || AnyOwnHome || AnyFcHouse || AnyHouse,
         ConditionKind.Weather => Weathers.Count > 0,
         ConditionKind.Time => Times.Count > 0,
         ConditionKind.Job => Jobs.Count > 0,
@@ -91,7 +92,7 @@ public class Rule
         {
             case ConditionKind.Activity: Activities.Clear(); break;
             case ConditionKind.Place: Places.Clear(); break;
-            case ConditionKind.Home: Homes.Clear(); AnyOwnHome = false; AnyHouse = false; break;
+            case ConditionKind.Home: Homes.Clear(); AnyOwnHome = false; AnyFcHouse = false; AnyHouse = false; break;
             case ConditionKind.Weather: Weathers.Clear(); break;
             case ConditionKind.Time: Times.Clear(); break;
             case ConditionKind.Job: Jobs.Clear(); break;
@@ -107,6 +108,7 @@ public class Rule
             var home = s.House != null && (
                 AnyHouse ||
                 (AnyOwnHome && s.HouseIsMine) ||
+                (AnyFcHouse && s.HouseIsMyFc) ||
                 Homes.Exists(h => GameInfo.SameHome(h, s.House.Value)));
             if (!home) return false;
         }
