@@ -62,7 +62,7 @@ public sealed class QuickBar : Window
         if (ImGuiComponents.IconButton("apply", FontAwesomeIcon.Play)) Apply();
         if (!canApply) ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Change into this design now.\nIt stays on whenever no rule fits (instead of \"When no rule fits\") until you press refresh. Rules like swimming still take over while they fit.");
+            ImGui.SetTooltip("Change into this design now.\nIt stays on whenever no rule fits (instead of \"When no rule fits\") until you press refresh. Rules still take over while they fit.");
 
         ImGui.SameLine();
         var hasOverride = Config.ManualDesign != Guid.Empty;

@@ -64,7 +64,7 @@ public sealed class MainWindow : Window
         RailButton(Page.Outfits, FontAwesomeIcon.Tshirt, "Outfits\nWhich Glamourer design to wear, and when.");
         RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl or /me, an optional /em line, /examineself.");
         RailButton(Page.QuickBar, FontAwesomeIcon.Bolt, "Quick bar\nChoose which designs the quick bar offers.");
-        RailButton(Page.Areas, FontAwesomeIcon.DrawPolygon, "Drawn areas\nDraw your own shapes on a zone's map (just the beach, not the jungle) for \"Drawn area\" rules.");
+        RailButton(Page.Areas, FontAwesomeIcon.DrawPolygon, "Drawn areas\nDraw your own shapes on a zone's map for \"Drawn area\" rules.");
         RailButton(Page.Homes, FontAwesomeIcon.Home, "Homes\nHouses and apartments your rules can name.");
         RailButton(Page.Now, FontAwesomeIcon.Eye, "Right now\nWhat the plugin sees, and which rule is winning.");
         ImGui.EndChild();
@@ -134,7 +134,7 @@ public sealed class MainWindow : Window
             Config.PauseInDuties = duty;
             Config.Save();
         }
-        if (ImGui.IsItemHovered()) Tip("Inside dungeons, trials, raids and other duties, no rule changes your outfit (so a puddle mid-fight doesn't put you in swimwear). Your outfit is sorted out again when you leave.");
+        if (ImGui.IsItemHovered()) Tip("Inside dungeons, trials, raids and other duties, no rule changes your outfit. Your outfit is sorted out again when you leave.");
 
         HeaderSameLine(150);
         var hold = Config.HoldInCombat;
@@ -143,7 +143,7 @@ public sealed class MainWindow : Window
             Config.HoldInCombat = hold;
             Config.Save();
         }
-        if (ImGui.IsItemHovered()) Tip("When combat starts, whatever you're wearing stays on until the fight is over, in either direction: a mob won't knock you out of your swimsuit, and a fight won't put you into one. The rules check again once combat ends.");
+        if (ImGui.IsItemHovered()) Tip("When combat starts, whatever you're wearing stays on until the fight is over. The rules check again once combat ends.");
 
         HeaderSameLine(150);
         var scene = Config.PlayChange;
@@ -404,11 +404,11 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             if (ImGui.SmallButton("+ or")) ImGui.OpenPopup("addOr");
             if (ImGui.IsItemHovered())
-                Tip("Add another, separate way for this rule to fit, on its own \"or when\" row.\nExample: wear the swimsuit at home OR in an inn, OR while swimming.\n(Several picks inside one chip mean \"any of these\", but different chips on one row must ALL fit.)");
+                Tip("Add another, separate way for this rule to fit, on its own \"or when\" row.\n(Several picks inside one chip mean \"any of these\", but different chips on one row must ALL fit.)");
             AddKindPopup("addOr", rule, null, rule.OrWhen.Count + 1);
             ImGui.SameLine();
             if (ImGui.SmallButton("+ except")) ImGui.OpenPopup("addExcept");
-            if (ImGui.IsItemHovered()) Tip("Add somewhere or something where this rule should NOT apply, like one area of a zone the rule otherwise covers.");
+            if (ImGui.IsItemHovered()) Tip("Add somewhere or something where this rule should NOT apply.");
             AddKindPopup("addExcept", rule, rule.Except, ExceptRow);
         }
         ImGui.PopID();
@@ -484,7 +484,7 @@ public sealed class MainWindow : Window
     /// <summary>Short grey hint beside a kind in the "+" menus, so the three place kinds don't get mixed up.</summary>
     private static string? KindHint(ConditionKind kind) => kind switch
     {
-        ConditionKind.Place => "a whole map: a field, city, inn room, dungeon",
+        ConditionKind.Place => "a whole map",
         ConditionKind.SubArea => "a place the game names on its map",
         ConditionKind.Area => "a shape you drew on the Drawn areas page",
         _ => null,
@@ -553,7 +553,7 @@ public sealed class MainWindow : Window
                 break;
 
             case ConditionKind.Place:
-                Note("A whole zone: the map you're on, like Eastern La Noscea, Limsa Lominsa Lower Decks, an inn room or a dungeon. For part of a zone, use \"At landmark\" or \"Drawn area\".");
+                Note("A whole zone: the map you're on. For part of a zone, use \"At landmark\" or \"Drawn area\".");
                 if (snap != null && !rule.Places.Contains(snap.Territory) && ImGui.Button($"Add where I am ({GameInfo.PlaceName(snap.Territory)})"))
                 {
                     rule.Places.Add(snap.Territory);
@@ -647,7 +647,7 @@ public sealed class MainWindow : Window
                 }
                 foreach (var id in rule.SubAreas.ToList())
                     changed |= Toggle(GameInfo.PlaceNameText(id), rule.SubAreas, id);
-                Note("Places the game itself names inside a zone, like Costa del Sol or Bokaisen Hot Springs (the name under the zone at the top of the map). Nothing to draw: go there and add it with the button. For a shape of your own, use \"Drawn area\".");
+                Note("Places the game itself names inside a zone (the name under the zone at the top of the map). Go there and add it with the button. For a shape of your own, use \"Drawn area\".");
                 break;
 
             case ConditionKind.Home:
@@ -962,7 +962,7 @@ public sealed class MainWindow : Window
     private void DrawAreas()
     {
         Title("Drawn areas");
-        Note("Draw part of a zone on its map, like just the beach and docks of Costa del Sol, then use it in a rule with \"Drawn area\". (For places the game already names on its map, like Costa del Sol, use \"At landmark\" instead; no drawing needed.) Height is ignored: the shape covers everything above and below it.");
+        Note("Draw part of a zone on its map, then use it in a rule with \"Drawn area\". For places the game already names on its map, use \"At landmark\" instead. Height is ignored: the shape covers everything above and below it.");
         ImGui.Spacing();
 
         var snap = plugin.Engine.Last;

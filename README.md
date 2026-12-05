@@ -4,15 +4,12 @@ A Dalamud plugin that changes your character's outfit on its own, using your Gla
 
 Set rules like:
 
-- Wear **Swimsuit** when **swimming** or **diving**
 - Wear **Winter Coat** when the weather is **Snow** or **Blizzards**
 - Wear **Pajamas** at **any of my own homes** at **Night**
-
-- Wear **Swimsuit** when in the drawn area **Costa del Sol beach** (drawn on the map, so the jungle doesn't count)
-
-- Wear **Summer Outfit** when in **Eastern La Noscea**, except when in the drawn area **Costa del Sol beach**
-
-- Wear **Swimsuit** when **Swimming**, or when at the landmark **Bokaisen Hot Springs** (one rule, two separate ways to fit)
+- Wear **Work Apron** while **Crafting** or **Gathering**
+- Wear **Swimsuit** when **Swimming** or **Diving**
+- Wear **Formal Attire** in the drawn area **Ballroom floor**, or in the zone **The Gold Saucer** (one rule, two separate ways to fit)
+- Wear **Travel Gear** in the zone **Eastern La Noscea**, except when **Mounted**
 
 Rules are checked from the top; the first one that fits wins.
 

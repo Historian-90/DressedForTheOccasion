@@ -5,7 +5,7 @@
     <Author>CJ</Author>
     <Name>Dressed for the Occasion</Name>
     <Punchline>Your character changes outfits on their own: Glamourer designs picked by where you are, the weather, the time and what you're doing.</Punchline>
-    <Description>Set simple rules like "wear my swimsuit when swimming" or "wear my winter coat when it snows in Coerthas", and your character changes into the right Glamourer design by themselves.
+    <Description>Set simple rules for where you are, what you're doing, the weather, the time of day or your job, and your character changes into the right Glamourer design by themselves.
 
 When an outfit changes, your character shows it: they spin with /twirl, the new look appears mid-spin, and they finish by looking themselves over with /examineself. If you haven't learned /twirl yet, they point to themselves with /me instead. You can also have a short /em line posted with the change.
 
