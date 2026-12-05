@@ -15,6 +15,12 @@ public class Configuration : IPluginConfiguration
     /// <summary>Don't check rules inside duties (dungeons, trials, raids...). Outfits stay as they were.</summary>
     public bool PauseInDuties { get; set; } = true;
 
+    /// <summary>
+    /// Once combat starts, keep whatever you're wearing until it ends (no changes either way).
+    /// The rules check again when combat is over.
+    /// </summary>
+    public bool HoldInCombat { get; set; } = true;
+
     public List<Rule> Rules { get; set; } = [];
 
     public OtherwiseMode Otherwise { get; set; } = OtherwiseMode.LeaveAsIs;

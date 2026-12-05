@@ -23,6 +23,7 @@ public sealed class RuleEngine
     public Outfit Wanted { get; private set; } = Outfit.Nothing;
     public Outfit? Current => current;
     public bool PausedForDuty { get; private set; }
+    public bool HeldForCombat { get; private set; }
 
     private Configuration Config => plugin.Configuration;
 
@@ -68,7 +69,8 @@ public sealed class RuleEngine
         (Winning, Wanted) = Decide(snap);
         if (!Config.Enabled) return;
         PausedForDuty = Config.PauseInDuties && snap.Activities.Contains(Activity.InDuty);
-        if (PausedForDuty)
+        HeldForCombat = Config.HoldInCombat && snap.Activities.Contains(Activity.InCombat);
+        if (PausedForDuty || HeldForCombat)
         {
             // Leave whatever they're wearing alone; nothing queued from before the duty either.
             candidate = null;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9
+- New "Hold in combat" setting at the top of the window, on by default: once combat starts, whatever you're wearing stays on until the fight is over, in either direction. A mob won't knock you out of your swimsuit, and a fight won't put you into one. The rules check again once combat ends. The "In combat" condition only works with this turned off.
+- The settings along the top of the window move onto a second line when the window is narrow, instead of running off the edge.
+
 ## 0.1.8
 - New "+ except" button on each rule: add conditions where the rule should NOT apply. They show on their own "except when" row in red, and if any one of them fits, the rule is skipped. Handy for "everywhere in this zone except this area".
 - Condition pickers now open right under their chip instead of wherever the mouse was.

@@ -105,6 +105,13 @@ public sealed class MainWindow : Window
         ImGui.Spacing();
     }
 
+    /// <summary>Next header item on the same line, or a new line if it won't fit.</summary>
+    private static void HeaderSameLine(float width)
+    {
+        ImGui.SameLine();
+        if (ImGui.GetContentRegionAvail().X < width) ImGui.NewLine();
+    }
+
     private void DrawHeader()
     {
         var on = Config.Enabled;
@@ -126,7 +133,16 @@ public sealed class MainWindow : Window
         }
         if (ImGui.IsItemHovered()) Tip("Inside dungeons, trials, raids and other duties, no rule changes your outfit (so a puddle mid-fight doesn't put you in swimwear). Your outfit is sorted out again when you leave.");
 
-        ImGui.SameLine();
+        HeaderSameLine(150);
+        var hold = Config.HoldInCombat;
+        if (ImGui.Checkbox("Hold in combat", ref hold))
+        {
+            Config.HoldInCombat = hold;
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered()) Tip("When combat starts, whatever you're wearing stays on until the fight is over, in either direction: a mob won't knock you out of your swimsuit, and a fight won't put you into one. The rules check again once combat ends.");
+
+        HeaderSameLine(150);
         var scene = Config.PlayChange;
         if (ImGui.Checkbox("Show the change", ref scene))
         {
@@ -135,7 +151,7 @@ public sealed class MainWindow : Window
         }
         if (ImGui.IsItemHovered()) Tip("Your character twirls (or points to themselves with /me) and looks themselves over when an outfit changes. Untick to just swap.");
 
-        ImGui.SameLine();
+        HeaderSameLine(110);
         var bar = Config.ShowQuickBar;
         if (ImGui.Checkbox("Quick bar", ref bar))
         {
@@ -144,11 +160,11 @@ public sealed class MainWindow : Window
         }
         if (ImGui.IsItemHovered()) Tip("A small bar to change into any design now, like Glamourer's quick design bar. Its pick is worn whenever no rule fits, until you press its refresh button. \"/occasion bar\" also shows or hides it.");
 
-        ImGui.SameLine();
+        HeaderSameLine(40);
         if (ImGuiComponents.IconButton("recheck", FontAwesomeIcon.Redo)) plugin.Engine.Reset();
         if (ImGui.IsItemHovered()) Tip("Put on whatever the rules want right now (quietly).");
 
-        ImGui.SameLine();
+        HeaderSameLine(160);
         ImGui.AlignTextToFramePadding();
         if (plugin.Glamourer.Available) ImGui.TextColored(Good, "Glamourer connected");
         else ImGui.TextColored(Warn, "Glamourer not found");
@@ -400,6 +416,7 @@ public sealed class MainWindow : Window
         Activity.RidingUnderwater => "On a mount under the water.",
         Activity.Dead => "Knocked out, waiting to be raised.",
         Activity.InDuty => "Only works with \"Pause in duties\" turned off at the top of the window.",
+        Activity.InCombat => "Only works with \"Hold in combat\" turned off at the top of the window.",
         _ => null,
     };
 
@@ -1040,6 +1057,7 @@ public sealed class MainWindow : Window
         Line("Emote playing", GameInfo.CurrentEmote() is var cur and > 0 ? $"{GameInfo.EmoteName(cur)} ({cur})" : "none");
         if (!Config.Enabled) Colored(Warn, "Rules are off (top of the window).");
         else if (e.PausedForDuty) Colored(Warn, "Paused: you're in a duty (\"Pause in duties\" at the top).");
+        else if (e.HeldForCombat) Colored(Warn, "Holding your outfit: you're in combat (\"Hold in combat\" at the top).");
     }
 
     // ---- Small helpers -------------------------------------------------------------------------
