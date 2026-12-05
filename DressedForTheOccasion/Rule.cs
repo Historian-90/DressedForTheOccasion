@@ -139,7 +139,7 @@ public class ConditionSet
 }
 
 /// <summary>
-/// "Wear this design when [conditions], except when [exceptions]". The "when" chips must all fit;
+/// "Wear this design when [conditions], or when [other conditions], except when [exceptions]". The "when" chips must all fit (or all of one "or when" group);
 /// if any "except when" chip fits, the rule is skipped. Rules are checked top to bottom; first match wins.
 /// </summary>
 [Serializable]
@@ -160,8 +160,37 @@ public class Rule : ConditionSet
     /// <summary>"Except when": if any of these fits, the rule doesn't apply.</summary>
     public ConditionSet Except { get; set; } = new();
 
-    public bool Matches(GameSnapshot s, Configuration config) =>
-        MatchesAll(s, config) && !Except.MatchesAny(s, config);
+    /// <summary>
+    /// "Or when" groups (0.1.10): extra sets of conditions. The rule fits if its own "when" row fits
+    /// OR any one of these groups fits (each group: all its kinds must fit, like the "when" row).
+    /// </summary>
+    public List<ConditionSet> OrWhen { get; set; } = [];
+
+    public bool Matches(GameSnapshot s, Configuration config)
+    {
+        if (Except.MatchesAny(s, config)) return false;
+        var anyUsed = false;
+        if (UsesAny())
+        {
+            anyUsed = true;
+            if (MatchesAll(s, config)) return true;
+        }
+        foreach (var group in OrWhen)
+        {
+            if (!group.UsesAny()) continue;   // an empty group isn't "always"
+            anyUsed = true;
+            if (group.MatchesAll(s, config)) return true;
+        }
+        return !anyUsed;                     // no conditions anywhere = always
+    }
+
+    /// <summary>Every condition set of this rule ("when", "or when" groups, "except when").</summary>
+    public IEnumerable<ConditionSet> AllSets()
+    {
+        yield return this;
+        foreach (var g in OrWhen) yield return g;
+        yield return Except;
+    }
 }
 
 /// <summary>A house the player registered so rules can name it.</summary>

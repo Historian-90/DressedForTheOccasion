@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.10
+- New "+ or" button on each rule: add another, separate way for the rule to fit, on its own blue "or when" row. The rule fits when its first row fits OR any "or when" row fits, so one swimsuit rule can cover two hot springs and swimming instead of needing three copies. Each "or when" row can have several conditions of its own (all of them must fit), and an "except when" row still skips the whole rule. Remove every chip on an "or when" row to remove the row.
+
 ## 0.1.9
 - New "Hold in combat" setting at the top of the window, on by default: once combat starts, whatever you're wearing stays on until the fight is over, in either direction. A mob won't knock you out of your swimsuit, and a fight won't put you into one. The rules check again once combat ends. The "In combat" condition only works with this turned off.
 - The settings along the top of the window move onto a second line when the window is narrow, instead of running off the edge.

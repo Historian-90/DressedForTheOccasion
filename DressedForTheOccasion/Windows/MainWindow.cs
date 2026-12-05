@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
     private static readonly Vector4 ExceptChip = new(0.45f, 0.22f, 0.22f, 1f);
     private static readonly Vector4 ExceptChipHover = new(0.60f, 0.30f, 0.30f, 1f);
     private static readonly Vector4 ExceptText = new(1f, 0.6f, 0.55f, 1f);
+    private static readonly Vector4 OrText = new(0.65f, 0.8f, 1f, 1f);
     private const float RailWidth = 46f;
 
     private enum Page { Outfits, Change, QuickBar, Areas, Homes, Now }
@@ -36,9 +37,11 @@ public sealed class MainWindow : Window
     private string designFilter = string.Empty;
     private string listFilter = string.Empty;
     private string barFilter = string.Empty;
-    // Keyed by rule, row ("except when" or not) and kind.
-    private (Guid Rule, bool Except, ConditionKind Kind)? openEditor;   // picked from "+ condition", opens next draw
-    private (Guid Rule, bool Except, ConditionKind Kind)? editing;      // editor showing (chip kept visible)
+    // Keyed by rule, row and kind. Rows: 0 = "when", -1 = "except when", 1.. = "or when" groups.
+    private const int WhenRow = 0;
+    private const int ExceptRow = -1;
+    private (Guid Rule, int Row, ConditionKind Kind)? openEditor;   // picked from a "+" menu, opens this frame
+    private (Guid Rule, int Row, ConditionKind Kind)? editing;      // editor showing (chip kept visible)
     private Guid tryDesign = Guid.Empty;
     private string tryDesignName = string.Empty;
 
@@ -207,7 +210,7 @@ public sealed class MainWindow : Window
             });
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(rule.UsesAny() ? "when" : "always");
+            ImGui.TextUnformatted(rule.UsesAny() || rule.OrWhen.Exists(g => g.UsesAny()) ? "when" : "always");
 
             // Buttons on the right.
             var right = ImGui.GetWindowContentRegionMax().X - 3 * (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
@@ -308,20 +311,36 @@ public sealed class MainWindow : Window
     {
         var indent = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
         ImGui.Indent(indent);
-        DrawChipRow(rule, rule, except: false);
-        var exceptShown = rule.Except.UsesAny() ||
-                          editing is { } e && e.Rule == rule.Id && e.Except ||
-                          openEditor is { } o && o.Rule == rule.Id && o.Except;
-        if (exceptShown) DrawChipRow(rule, rule.Except, except: true);
+        DrawChipRow(rule, rule, WhenRow);
+        for (var i = 0; i < rule.OrWhen.Count; i++)
+            DrawChipRow(rule, rule.OrWhen[i], i + 1);
+        if (RowShown(rule, rule.Except, ExceptRow)) DrawChipRow(rule, rule.Except, ExceptRow);
         ImGui.Unindent(indent);
+
+        // An "or when" group left empty (all chips removed, or its first editor closed unused) goes away.
+        for (var i = rule.OrWhen.Count - 1; i >= 0; i--)
+        {
+            if (RowShown(rule, rule.OrWhen[i], i + 1)) continue;
+            rule.OrWhen.RemoveAt(i);
+            // Rows below it move up one.
+            if (editing is { } e && e.Rule == rule.Id && e.Row > i + 1) editing = (e.Rule, e.Row - 1, e.Kind);
+            if (openEditor is { } o && o.Rule == rule.Id && o.Row > i + 1) openEditor = (o.Rule, o.Row - 1, o.Kind);
+            Config.Save();
+        }
     }
 
-    /// <summary>One row of chips: the rule's "when" conditions, or its "except when" ones.</summary>
-    private void DrawChipRow(Rule rule, ConditionSet set, bool except)
+    private bool RowShown(Rule rule, ConditionSet set, int row) =>
+        set.UsesAny() ||
+        editing is { } e && e.Rule == rule.Id && e.Row == row ||
+        openEditor is { } o && o.Rule == rule.Id && o.Row == row;
+
+    /// <summary>One row of chips: the rule's "when" conditions, an "or when" group, or its "except when" ones.</summary>
+    private void DrawChipRow(Rule rule, ConditionSet set, int row)
     {
-        ImGui.PushID(except ? "except" : "when");
+        var except = row == ExceptRow;
+        ImGui.PushID($"row{row}");
         // A condition picked from a "+" menu: open its editor right away, in this same frame.
-        if (openEditor is { } oe && oe.Rule == rule.Id && oe.Except == except)
+        if (openEditor is { } oe && oe.Rule == rule.Id && oe.Row == row)
         {
             ImGui.OpenPopup($"edit{oe.Kind}");
             editing = oe;
@@ -336,11 +355,18 @@ public sealed class MainWindow : Window
             if (ImGui.IsItemHovered()) Tip("If any one of these fits, this rule is skipped (the next rule down gets a chance).");
             first = false;
         }
+        else if (row > 0)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(OrText, "or when");
+            if (ImGui.IsItemHovered()) Tip("The rule also fits when everything on this row fits, even if the row above doesn't.\nRemove every chip on the row to remove the row.");
+            first = false;
+        }
 
         foreach (var kind in Enum.GetValues<ConditionKind>())
         {
             // Keep a new, still-empty chip on screen while its editor is open.
-            if (!set.Uses(kind) && editing != (rule.Id, except, kind)) continue;
+            if (!set.Uses(kind) && editing != (rule.Id, row, kind)) continue;
             var label = $"{KindLabel(kind)}: {Summary(set, kind)}";
             FlowSameLine(ref first, ImGui.CalcTextSize(label).X + ImGui.GetFrameHeight() * 1.6f);
             ImGui.PushStyleColor(ImGuiCol.Button, except ? ExceptChip : Chip);
@@ -349,7 +375,7 @@ public sealed class MainWindow : Window
             {
                 listFilter = string.Empty;
                 ImGui.OpenPopup($"edit{kind}");
-                editing = (rule.Id, except, kind);
+                editing = (rule.Id, row, kind);
             }
             ImGui.PopStyleColor(2);
             // The editor opens right under its chip, wherever the mouse was.
@@ -362,34 +388,50 @@ public sealed class MainWindow : Window
                 Config.Save();
             }
             if (ImGui.IsItemHovered()) Tip($"Remove the {KindLabel(kind).ToLowerInvariant()} {(except ? "exception" : "condition")}.");
-            DrawEditor(rule, set, except, kind, anchor);
+            DrawEditor(rule, set, row, kind, anchor);
         }
 
         if (!except)
         {
-            FlowSameLine(ref first, 200);
+            FlowSameLine(ref first, row == WhenRow ? 220 : 90);
             if (ImGui.SmallButton("+ condition")) ImGui.OpenPopup("addCondition");
-            if (ImGui.IsItemHovered()) Tip("Add something that has to fit for this outfit.");
-            AddKindPopup("addCondition", rule, rule, except: false);
+            if (ImGui.IsItemHovered())
+                Tip(row == WhenRow ? "Add something that has to fit for this outfit." : "Add something else that has to fit on this \"or when\" row.");
+            AddKindPopup("addCondition", rule, set, row);
+        }
+        if (row == WhenRow)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("+ or")) ImGui.OpenPopup("addOr");
+            if (ImGui.IsItemHovered())
+                Tip("Add another, separate way for this rule to fit, on its own \"or when\" row.\nExample: wear the swimsuit in one hot spring's sub-area OR another's, OR while swimming.\n(Several picks inside one chip already mean \"any of these\".)");
+            AddKindPopup("addOr", rule, null, rule.OrWhen.Count + 1);
             ImGui.SameLine();
             if (ImGui.SmallButton("+ except")) ImGui.OpenPopup("addExcept");
             if (ImGui.IsItemHovered()) Tip("Add somewhere or something where this rule should NOT apply, like one area of a zone the rule otherwise covers.");
-            AddKindPopup("addExcept", rule, rule.Except, except: true);
+            AddKindPopup("addExcept", rule, rule.Except, ExceptRow);
         }
         ImGui.PopID();
     }
 
-    private void AddKindPopup(string id, Rule rule, ConditionSet set, bool except)
+    /// <summary>Menu of condition kinds. A null set means "a new or-when group" (made when a kind is picked).</summary>
+    private void AddKindPopup(string id, Rule rule, ConditionSet? set, int row)
     {
         if (!ImGui.BeginPopup(id)) return;
-        if (except) ImGui.TextColored(ExceptText, "Skip this rule when...");
+        if (row == ExceptRow) ImGui.TextColored(ExceptText, "Skip this rule when...");
+        else if (set == null) ImGui.TextColored(OrText, "Or wear it when...");
         foreach (var kind in Enum.GetValues<ConditionKind>())
         {
-            if (set.Uses(kind)) continue;
+            if (set != null && set.Uses(kind)) continue;
             if (ImGui.Selectable(KindLabel(kind)))
             {
                 listFilter = string.Empty;
-                openEditor = (rule.Id, except, kind);
+                if (set == null)
+                {
+                    rule.OrWhen.Add(new ConditionSet());
+                    row = rule.OrWhen.Count;
+                }
+                openEditor = (rule.Id, row, kind);
             }
         }
         ImGui.EndPopup();
@@ -463,17 +505,18 @@ public sealed class MainWindow : Window
 
     // ---- Condition editors ---------------------------------------------------------------------
 
-    private void DrawEditor(Rule owner, ConditionSet rule, bool except, ConditionKind kind, Vector2 anchor)
+    private void DrawEditor(Rule owner, ConditionSet rule, int row, ConditionKind kind, Vector2 anchor)
     {
         ImGui.SetNextWindowPos(anchor, ImGuiCond.Appearing);
         ImGui.SetNextWindowSizeConstraints(new Vector2(260, 0), new Vector2(460, 460));
         if (!ImGui.BeginPopup($"edit{kind}"))
         {
             // Editor closed: an empty chip disappears again.
-            if (editing == (owner.Id, except, kind)) editing = null;
+            if (editing == (owner.Id, row, kind)) editing = null;
             return;
         }
-        if (except) ImGui.TextColored(ExceptText, $"Skip this rule when {KindLabel(kind).ToLowerInvariant()}:");
+        if (row == ExceptRow) ImGui.TextColored(ExceptText, $"Skip this rule when {KindLabel(kind).ToLowerInvariant()}:");
+        else if (row > 0) ImGui.TextColored(OrText, $"Or when {KindLabel(kind).ToLowerInvariant()}:");
         var snap = plugin.Engine.Last;
         var changed = false;
         switch (kind)
@@ -943,7 +986,7 @@ public sealed class MainWindow : Window
                 ImGui.SameLine();
                 ImGui.TextColored(Warn, "needs at least 3 corners");
             }
-            var users = Config.Rules.Count(r => r.Areas.Contains(a.Id) || r.Except.Areas.Contains(a.Id));
+            var users = Config.Rules.Count(r => r.AllSets().Any(set => set.Areas.Contains(a.Id)));
             if (users > 0)
             {
                 ImGui.SameLine();
@@ -956,8 +999,7 @@ public sealed class MainWindow : Window
             Config.Areas.Remove(remove);
             foreach (var r in Config.Rules)
             {
-                r.Areas.Remove(remove.Id);
-                r.Except.Areas.Remove(remove.Id);
+                foreach (var set in r.AllSets()) set.Areas.Remove(remove.Id);
             }
             Config.Save();
         }
@@ -1006,8 +1048,7 @@ public sealed class MainWindow : Window
             Config.SavedHomes.Remove(remove);
             foreach (var r in Config.Rules)
             {
-                r.Homes.Remove(remove.HouseId);
-                r.Except.Homes.Remove(remove.HouseId);
+                foreach (var set in r.AllSets()) set.Homes.Remove(remove.HouseId);
             }
             Config.Save();
         }

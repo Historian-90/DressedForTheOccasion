@@ -12,6 +12,8 @@ Set rules like:
 
 - Wear **Summer Outfit** when in **Eastern La Noscea**, except when in the area **Costa del Sol beach**
 
+- Wear **Swimsuit** when **Swimming**, or when in the sub-area **Bokaisen Hot Springs** (one rule, two separate ways to fit)
+
 Rules are checked from the top; the first one that fits wins.
 
 ## The change
