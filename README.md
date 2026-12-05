@@ -8,11 +8,11 @@ Set rules like:
 - Wear **Winter Coat** when the weather is **Snow** or **Blizzards**
 - Wear **Pajamas** at **any of my own homes** at **Night**
 
-- Wear **Swimsuit** when in the area **Costa del Sol beach** (drawn on the map, so the jungle doesn't count)
+- Wear **Swimsuit** when in the drawn area **Costa del Sol beach** (drawn on the map, so the jungle doesn't count)
 
-- Wear **Summer Outfit** when in **Eastern La Noscea**, except when in the area **Costa del Sol beach**
+- Wear **Summer Outfit** when in **Eastern La Noscea**, except when in the drawn area **Costa del Sol beach**
 
-- Wear **Swimsuit** when **Swimming**, or when in the sub-area **Bokaisen Hot Springs** (one rule, two separate ways to fit)
+- Wear **Swimsuit** when **Swimming**, or when at the landmark **Bokaisen Hot Springs** (one rule, two separate ways to fit)
 
 Rules are checked from the top; the first one that fits wins.
 

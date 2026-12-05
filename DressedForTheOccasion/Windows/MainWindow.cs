@@ -64,7 +64,7 @@ public sealed class MainWindow : Window
         RailButton(Page.Outfits, FontAwesomeIcon.Tshirt, "Outfits\nWhich Glamourer design to wear, and when.");
         RailButton(Page.Change, FontAwesomeIcon.SyncAlt, "The change\nHow your character shows a change: /twirl or /me, an optional /em line, /examineself.");
         RailButton(Page.QuickBar, FontAwesomeIcon.Bolt, "Quick bar\nChoose which designs the quick bar offers.");
-        RailButton(Page.Areas, FontAwesomeIcon.DrawPolygon, "Areas\nDraw parts of a zone on its map (just the beach, not the jungle) for rules to use.");
+        RailButton(Page.Areas, FontAwesomeIcon.DrawPolygon, "Drawn areas\nDraw your own shapes on a zone's map (just the beach, not the jungle) for \"Drawn area\" rules.");
         RailButton(Page.Homes, FontAwesomeIcon.Home, "Homes\nHouses and apartments your rules can name.");
         RailButton(Page.Now, FontAwesomeIcon.Eye, "Right now\nWhat the plugin sees, and which rule is winning.");
         ImGui.EndChild();
@@ -404,7 +404,7 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             if (ImGui.SmallButton("+ or")) ImGui.OpenPopup("addOr");
             if (ImGui.IsItemHovered())
-                Tip("Add another, separate way for this rule to fit, on its own \"or when\" row.\nExample: wear the swimsuit in one hot spring's sub-area OR another's, OR while swimming.\n(Several picks inside one chip already mean \"any of these\".)");
+                Tip("Add another, separate way for this rule to fit, on its own \"or when\" row.\nExample: wear the swimsuit at home OR in an inn, OR while swimming.\n(Several picks inside one chip mean \"any of these\", but different chips on one row must ALL fit.)");
             AddKindPopup("addOr", rule, null, rule.OrWhen.Count + 1);
             ImGui.SameLine();
             if (ImGui.SmallButton("+ except")) ImGui.OpenPopup("addExcept");
@@ -423,7 +423,13 @@ public sealed class MainWindow : Window
         foreach (var kind in Enum.GetValues<ConditionKind>())
         {
             if (set != null && set.Uses(kind)) continue;
-            if (ImGui.Selectable(KindLabel(kind)))
+            var picked = ImGui.Selectable($"{KindLabel(kind)}##kind{kind}");
+            if (KindHint(kind) is { } hint)
+            {
+                ImGui.SameLine(130);
+                ImGui.TextColored(Muted, hint);
+            }
+            if (picked)
             {
                 listFilter = string.Empty;
                 if (set == null)
@@ -465,14 +471,23 @@ public sealed class MainWindow : Window
     private static string KindLabel(ConditionKind kind) => kind switch
     {
         ConditionKind.Activity => "Doing",
-        ConditionKind.Place => "In",
+        ConditionKind.Place => "In zone",
         ConditionKind.Home => "At home",
         ConditionKind.Weather => "Weather",
         ConditionKind.Time => "Time",
         ConditionKind.Job => "Job",
-        ConditionKind.Area => "In area",
-        ConditionKind.SubArea => "In sub-area",
+        ConditionKind.Area => "Drawn area",
+        ConditionKind.SubArea => "At landmark",
         _ => kind.ToString(),
+    };
+
+    /// <summary>Short grey hint beside a kind in the "+" menus, so the three place kinds don't get mixed up.</summary>
+    private static string? KindHint(ConditionKind kind) => kind switch
+    {
+        ConditionKind.Place => "a whole map: a field, city, inn room, dungeon",
+        ConditionKind.SubArea => "a place the game names on its map",
+        ConditionKind.Area => "a shape you drew on the Drawn areas page",
+        _ => null,
     };
 
     private string Summary(ConditionSet rule, ConditionKind kind)
@@ -538,6 +553,7 @@ public sealed class MainWindow : Window
                 break;
 
             case ConditionKind.Place:
+                Note("A whole zone: the map you're on, like Eastern La Noscea, Limsa Lominsa Lower Decks, an inn room or a dungeon. For part of a zone, use \"At landmark\" or \"Drawn area\".");
                 if (snap != null && !rule.Places.Contains(snap.Territory) && ImGui.Button($"Add where I am ({GameInfo.PlaceName(snap.Territory)})"))
                 {
                     rule.Places.Add(snap.Territory);
@@ -592,7 +608,8 @@ public sealed class MainWindow : Window
                 break;
 
             case ConditionKind.Area:
-                if (Config.Areas.Count == 0) Note("No areas drawn yet.");
+                Note("Shapes you drew yourself on a zone's map, on the Drawn areas page.");
+                if (Config.Areas.Count == 0) Note("None drawn yet.");
                 foreach (var a in Config.Areas)
                 {
                     changed |= Toggle($"{a.Name}  ({GameInfo.PlaceName(a.Territory)})", rule.Areas, a.Id);
@@ -612,7 +629,7 @@ public sealed class MainWindow : Window
                         ImGui.CloseCurrentPopup();
                     }
                 }
-                Note("Areas are drawn and edited on the Areas page.");
+                Note("Edit or delete them on the Drawn areas page.");
                 break;
 
             case ConditionKind.SubArea:
@@ -630,7 +647,7 @@ public sealed class MainWindow : Window
                 }
                 foreach (var id in rule.SubAreas.ToList())
                     changed |= Toggle(GameInfo.PlaceNameText(id), rule.SubAreas, id);
-                Note("These are the game's own named places inside a zone, shown at the top of the map (Eastern La Noscea > Bloodshore > Costa del Sol). Go there and add it with the button.");
+                Note("Places the game itself names inside a zone, like Costa del Sol or Bokaisen Hot Springs (the name under the zone at the top of the map). Nothing to draw: go there and add it with the button. For a shape of your own, use \"Drawn area\".");
                 break;
 
             case ConditionKind.Home:
@@ -944,8 +961,8 @@ public sealed class MainWindow : Window
 
     private void DrawAreas()
     {
-        Title("Areas");
-        Note("Draw part of a zone on its map, like just the beach and docks of Costa del Sol, then use it in a rule with \"In area\". Height is ignored: the shape covers everything above and below it.");
+        Title("Drawn areas");
+        Note("Draw part of a zone on its map, like just the beach and docks of Costa del Sol, then use it in a rule with \"Drawn area\". (For places the game already names on its map, like Costa del Sol, use \"At landmark\" instead; no drawing needed.) Height is ignored: the shape covers everything above and below it.");
         ImGui.Spacing();
 
         var snap = plugin.Engine.Last;
@@ -1066,9 +1083,9 @@ public sealed class MainWindow : Window
             Note("Log in to see what the plugin sees.");
             return;
         }
-        Line("Place", GameInfo.PlaceName(s.Territory));
+        Line("Zone", GameInfo.PlaceName(s.Territory));
         var placeParts = new[] { s.AreaPlace, s.SubAreaPlace }.Where(id => id != 0).Select(GameInfo.PlaceNameText).ToList();
-        if (placeParts.Count > 0) Line("Sub-area", string.Join(" > ", placeParts));
+        if (placeParts.Count > 0) Line("Landmark", string.Join(" > ", placeParts));
         if (MapGeometry.For(s.MapId) is { } g)
         {
             var c = g.WorldToMapCoords(s.Position);

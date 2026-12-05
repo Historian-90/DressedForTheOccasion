@@ -59,7 +59,7 @@ public sealed class AreaEditor : Window
     {
         if (area == null || geo is not { } g)
         {
-            ImGui.TextWrapped("Pick an area to edit on the Areas page.");
+            ImGui.TextWrapped("Pick an area to edit on the Drawn areas page.");
             return;
         }
 

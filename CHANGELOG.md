@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.11
+- Clearer names for the three kinds of place condition. "In" is now **In zone** (a whole map: a field, a city, an inn room, a dungeon). "In sub-area" is now **At landmark** (places the game itself names on its map, like Costa del Sol or Bokaisen Hot Springs; nothing to draw). "In area" is now **Drawn area** (shapes you draw yourself). The "+ condition" menus show a short hint beside each, and the Areas page is now called Drawn areas. Your rules don't change.
+
 ## 0.1.10
 - New "+ or" button on each rule: add another, separate way for the rule to fit, on its own blue "or when" row. The rule fits when its first row fits OR any "or when" row fits, so one swimsuit rule can cover two hot springs and swimming instead of needing three copies. Each "or when" row can have several conditions of its own (all of them must fit), and an "except when" row still skips the whole rule. Remove every chip on an "or when" row to remove the row.
 
